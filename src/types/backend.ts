@@ -790,19 +790,50 @@ export abstract class Backend<TMessage, TFinal> {
     let loopCount = 0
     let finalPassCount = 0
 
-    // Each segment (XML block, text run, tool call) is eagerly followed
-    // by \n\n as soon as it completes. `trailingSep` prevents doubling
-    // when consecutive blocks each try to emit a separator.
-    // Starts false because the header already ends with \n\n.
-    let trailingSep = false
+    // The turn header supplies one blank line. A foldable block needs
+    // two: the nearest one anchors the group fold, leaving one visible.
+    const paragraphBreak = 2
+    const foldBreak = 3
+    let trailingBreaks = paragraphBreak
+    let atLineStart = true
 
-    if (opt.transcriptPreface.length > 0) {
-      yield opt.transcriptPreface.map(serializeInlineRecord).join("\n\n")
-      yield "\n\n"
-      trailingSep = true
+    function trackOutput(text: string): string {
+      if (!text) return text
+      atLineStart = text.endsWith("\n")
+      let breaks = 0
+      for (let i = text.length - 1; i >= 0; i--) {
+        const char = text[i]
+        if (char === "\n") {
+          breaks++
+        } else if (char !== " " && char !== "\t" && char !== "\r") {
+          trailingBreaks = breaks
+          return text
+        }
+      }
+      // A whitespace-only delta can continue the gap from earlier chunks.
+      trailingBreaks += breaks
+      return text
     }
 
-    let pendingHookRes: InlineRecord[] = []
+    function* separate(minBreaks: number): Generator<string> {
+      const missing = Math.max(minBreaks - trailingBreaks, atLineStart ? 0 : 1)
+      if (missing > 0) yield trackOutput("\n".repeat(missing))
+    }
+
+    function* writeBlock(text: string, before = foldBreak): Generator<string> {
+      yield* separate(before)
+      yield trackOutput(text)
+      yield* separate(paragraphBreak)
+    }
+
+    function* writeInlineRecords(records: InlineRecord[]): Generator<string> {
+      for (const record of records) {
+        const before = record.kind === "attachment" ? foldBreak : paragraphBreak
+        yield* writeBlock(serializeInlineRecord(record), before)
+      }
+    }
+
+    yield* writeInlineRecords(opt.transcriptPreface)
 
     for (;;) {
       const { chunks, final } = await this.createCompletion({ messages, lectic })
@@ -810,22 +841,15 @@ export abstract class Backend<TMessage, TFinal> {
       let assistant = ""
       for await (const chunk of chunks) {
         if (chunk.kind === "text") {
-          trailingSep = false
-          yield chunk.text
+          yield trackOutput(chunk.text)
           assistant += chunk.text
           await opt.onAssistantTextDelta?.(chunk.text)
         } else {
-          if (!trailingSep && assistant.length > 0) yield "\n\n"
-          yield serializeThoughtBlock(chunk.block)
-          yield "\n\n"
-          trailingSep = true
+          yield* writeBlock(serializeThoughtBlock(chunk.block))
         }
       }
 
-      if (assistant.length > 0 && !trailingSep) {
-        yield "\n\n"
-        trailingSep = true
-      }
+      if (assistant.length > 0) yield* separate(paragraphBreak)
 
       const reply = await final
 
@@ -841,7 +865,7 @@ export abstract class Backend<TMessage, TFinal> {
         usage,
       })
 
-      pendingHookRes = emitAssistantMessageEvent(assistant, lectic, {
+      const pendingHookRes = emitAssistantMessageEvent(assistant, lectic, {
         toolUseDone: !hasToolCalls,
         usage,
         loopCount,
@@ -849,15 +873,10 @@ export abstract class Backend<TMessage, TFinal> {
         runner: opt.hookRunner,
       })
 
-      if (pendingHookRes.length > 0) {
-        if (!hasToolCalls && pendingHookRes.some(inlineRecordNotFinal)) {
-          finalPassCount++
-        }
-        if (!trailingSep) yield "\n\n"
-        yield pendingHookRes.map(serializeInlineRecord).join("\n\n")
-        yield "\n\n"
-        trailingSep = true
+      if (!hasToolCalls && pendingHookRes.some(inlineRecordNotFinal)) {
+        finalPassCount++
       }
+      yield* writeInlineRecords(pendingHookRes)
 
       const hookAttachments = pendingHookRes
         .map(getProviderInlineAttachment)
@@ -877,8 +896,7 @@ export abstract class Backend<TMessage, TFinal> {
       loopCount++
 
       if (loopCount > maxToolUse + 2) {
-        if (!trailingSep) yield "\n\n"
-        yield "<error>Runaway tool use!</error>\n\n"
+        yield* writeBlock("<error>Runaway tool use!</error>", paragraphBreak)
         return
       }
 
@@ -901,10 +919,7 @@ export abstract class Backend<TMessage, TFinal> {
 
       for (const call of realized) {
         const theTool = call.name in registry ? registry[call.name] : null
-        if (!trailingSep) yield "\n\n"
-        yield serializeCall(theTool, call)
-        yield "\n\n"
-        trailingSep = true
+        yield* writeBlock(serializeCall(theTool, call))
       }
 
       await this.appendToolResults({

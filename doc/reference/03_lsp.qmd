@@ -86,8 +86,8 @@ The server catches errors before you run the file:
 
 ### Folding
 
-Tool calls and inline attachments can be long. The LSP provides folding
-ranges so your editor can collapse them:
+Tool calls, inline attachments, and thought blocks can be long. The LSP
+provides folding ranges so your editor can collapse them:
 
 ```markdown
 :::Assistant
@@ -100,7 +100,16 @@ Based on the search results...
 :::
 ```
 
-Both Neovim and VS Code plugins enable folding by default.
+When two or more of these blocks are separated only by blank lines, the
+LSP also offers an outer fold for the whole run. It starts on the blank
+line immediately before the first block and uses the last block's label
+plus a block count. Lectic writes two blank lines before generated blocks
+so one remains visible above a closed group. Opening the group lets you
+expand the blocks individually. A run at the very start of the file has
+only individual folds if there is no blank line to start the group on.
+
+Both Neovim and VS Code plugins enable folding by default. Whether the
+fold label is displayed depends on the editor.
 
 ### Hover Information
 

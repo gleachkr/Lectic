@@ -8,6 +8,8 @@ import {
     HookExecutionTracker,
     resolveToolCalls,
     runHooks,
+    type StreamChunk,
+    type ToolCallEntry,
 } from "../types/backend"
 import { Hook } from "../types/hook"
 import {
@@ -521,7 +523,7 @@ describe("inline hooks during evaluate", () => {
         seenInlinePreface: InlineAttachment[][] = []
         createCalls = 0
 
-        constructor(private readonly replyText: string) {
+        constructor(private readonly reply: string | StreamChunk[]) {
             super()
         }
 
@@ -548,11 +550,12 @@ describe("inline hooks during evaluate", () => {
 
         protected async createCompletion() {
             this.createCalls++
-            const text = this.replyText
+            const chunks: StreamChunk[] = typeof this.reply === "string"
+                ? [{ kind: "text", text: this.reply }]
+                : this.reply
+            const text = chunks.map(c => c.kind === "text" ? c.text : "").join("")
             return {
-                chunks: (async function* () {
-                    yield { kind: "text" as const, text }
-                })(),
+                chunks: (async function* () { yield* chunks })(),
                 final: Promise.resolve({ text }),
             }
         }
@@ -573,7 +576,7 @@ describe("inline hooks during evaluate", () => {
             messages.push({ role: "assistant", text: final.text })
         }
 
-        protected getToolCallEntries() {
+        protected getToolCallEntries(): ToolCallEntry[] {
             return []
         }
 
@@ -581,6 +584,84 @@ describe("inline hooks during evaluate", () => {
             throw new Error("unexpected tool results")
         }
     }
+
+    it.each(["attachment", "thought", "tool call"] as const)(
+        "puts two blank lines before a turn-opening %s",
+        async (first) => {
+            class ToolLoopBackend extends MockLoopBackend {
+                protected finalHasToolCalls(): boolean {
+                    return first === "tool call" && this.createCalls === 1
+                }
+
+                protected getToolCallEntries(): ToolCallEntry[] {
+                    return [{ name: "echo", args: {} }, { name: "echo", args: {} }]
+                }
+
+                protected async appendToolResults(): Promise<void> {}
+            }
+
+            const thought = { provider: "openai", summary: ["test thought"] }
+            const backend = new ToolLoopBackend(first === "tool call" ? [] : [
+                { kind: "thought", block: thought },
+                { kind: "thought", block: thought },
+            ])
+            const echo: Tool = {
+                name: "echo", description: "", parameters: {}, required: [],
+                kind: "mock", hooks: [], validateArguments: () => null,
+                call: async () => ToolCallResults("test result"),
+            }
+            const hooks = first === "attachment" ? [new Hook({
+                on: "user_message", inline: true, do: "echo context",
+            })] : []
+            const lectic = {
+                header: {
+                    hooks,
+                    interlocutor: { name: "TestBot", registry: { echo } },
+                },
+                body: {
+                    messages: [new UserMessage({ content: "hi" })],
+                    snapshot: () => "snapshot",
+                },
+            } as any
+
+            const chunks = await Array.fromAsync(backend.evaluate(lectic))
+            const turn = `:::TestBot\n\n${chunks.join("")}:::`
+            const starts = [...turn.matchAll(
+                /\n+(?=<(?:inline-attachment|thought-block|tool-call)\b)/g,
+            )].map(([gap]) => gap)
+            expect(turn).toStartWith(`:::TestBot\n\n\n<${{
+                attachment: "inline-attachment",
+                thought: "thought-block",
+                "tool call": "tool-call",
+            }[first]}`)
+            expect(starts).toEqual(
+                Array(first === "attachment" ? 3 : 2).fill("\n\n\n"),
+            )
+        },
+    )
+
+    it("uses line breaks in streamed prose before a foldable block", async () => {
+        const backend = new MockLoopBackend([
+            { kind: "text", text: "hello\n" },
+            { kind: "text", text: " \n" },
+            { kind: "text", text: "\t" },
+            { kind: "thought", block: { summary: ["test thought"] } },
+        ])
+        const lectic = {
+            header: { hooks: [], interlocutor: { name: "TestBot" } },
+            body: {
+                messages: [new UserMessage({ content: "hi" })],
+                snapshot: () => "snapshot",
+            },
+        } as any
+
+        let clean = ""
+        const chunks = await Array.fromAsync(backend.evaluate(lectic, {
+            onAssistantTextDelta: text => { clean += text },
+        }))
+        expect(chunks.join("")).toStartWith("hello\n \n\t\n<thought-block>")
+        expect(clean).toBe("hello\n \n\t")
+    })
 
     it("replaces the triggering reply when an assistant hook resets", async () => {
         class ResetLoopBackend extends Backend<

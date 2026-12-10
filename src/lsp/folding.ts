@@ -88,12 +88,11 @@ export function buildFoldingRangesFromText(docText: string): LspFoldingRange[] {
           const closeTag = CLOSING_TAGS[tag]
           const endLine = scanForClose(lines, i + 1, closeTag)
           if (endLine > i) {
-            const raw = lines.slice(i, endLine + 1).join("\n")
             out.push({
               startLine: i,
               endLine,
               kind: FoldingRangeKind.Region,
-              collapsedText: getCollapsedText(raw),
+              collapsedText: getCollapsedText(line),
             })
           }
           break
@@ -104,7 +103,58 @@ export function buildFoldingRangesFromText(docText: string): LspFoldingRange[] {
     prevBlank = line.trim() === ""
   }
 
+  return groupAdjacentBlocks(lines, out)
+}
+
+// The scanner emits block folds in start-line order. Keep those folds
+// unchanged, adding one outer range around each whitespace-separated run.
+function groupAdjacentBlocks(
+  lines: string[],
+  blocks: LspFoldingRange[],
+): LspFoldingRange[] {
+  if (blocks.length < 2) return blocks
+
+  const out: LspFoldingRange[] = []
+  let runStart = 0
+  let coveredThrough = -1
+
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i]
+    const next = blocks[i + 1]
+    // While editing, the scanner can find overlapping ranges. Don't use
+    // those ranges as group members or let a group cross them.
+    const overlaps = block.startLine <= coveredThrough ||
+      (next !== undefined && next.startLine <= block.endLine)
+    coveredThrough = Math.max(coveredThrough, block.endLine)
+    if (!overlaps && next && blankGap(lines, block.endLine, next.startLine)) {
+      continue
+    }
+
+    const first = blocks[runStart]
+    const runEnd = overlaps ? i - 1 : i
+    if (runEnd > runStart && first.startLine > 0) {
+      const last = blocks[runEnd]
+      const count = runEnd - runStart + 1
+      out.push({
+        // A distinct start line lets editors such as Neovim display both
+        // the group label and the first block's label at their own levels.
+        startLine: first.startLine - 1,
+        endLine: last.endLine,
+        kind: FoldingRangeKind.Region,
+        collapsedText: `${last.collapsedText} (${count} blocks)`,
+      })
+    }
+    for (; runStart <= i; runStart++) out.push(blocks[runStart])
+  }
+
   return out
+}
+
+function blankGap(lines: string[], endLine: number, startLine: number): boolean {
+  for (let i = endLine + 1; i < startLine; i++) {
+    if (lines[i].trim() !== "") return false
+  }
+  return true
 }
 
 // Scan forward from `start` looking for a line containing `closeTag`.
@@ -153,9 +203,9 @@ function getAttribute(line: string, name: string): string | undefined {
   return match ? unescapeXmlAttribute(match[1]) : undefined
 }
 
-function getCollapsedText(raw: string): string {
+function getCollapsedText(openingLine: string): string {
   const useNerdFont = process.env["NERD_FONT"] === "1"
-  const line = raw.split("\n")[0].trim()
+  const line = openingLine.trim()
 
   if (line.startsWith("<tool-call")) {
     const name = getAttribute(line, "with") ?? "tool"

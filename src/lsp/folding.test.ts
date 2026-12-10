@@ -2,7 +2,9 @@ import { describe, test, expect, afterAll } from "bun:test"
 import { buildFoldingRanges } from "./folding"
 import { defaultInlineAttachmentIcon } from "../types/inlineAttachment"
 
-function toPairs(ranges: any[]): Array<[number, number]> {
+function toPairs(
+  ranges: ReturnType<typeof buildFoldingRanges>,
+): Array<[number, number]> {
   return ranges.map(r => [r.startLine, r.endLine] as [number, number])
 }
 
@@ -366,10 +368,13 @@ describe("blank line requirement", () => {
     ].join("\n")
     expect(toPairs(buildFoldingRanges(text))).toEqual([[2, 3]])
   })
+})
 
-  test("multiple foldables each preceded by blank lines", () => {
+describe("grouped folding ranges", () => {
+  test("a mixed run leaves the first blank line outside the group fold", () => {
     const text = [
       "text",
+      "",
       "",
       "<tool-call with=\"a\">",
       "</tool-call>",
@@ -377,16 +382,63 @@ describe("blank line requirement", () => {
       "<inline-attachment kind=\"hook\">",
       "<content>x</content>",
       "</inline-attachment>",
+      " \t",
       "",
       "<thought-block provider=\"openai\">",
       "<summary>x</summary>",
       "</thought-block>",
       "",
     ].join("\n")
+    const ranges = buildFoldingRanges(text)
+    expect(toPairs(ranges)).toEqual([
+      [2, 13],
+      [3, 4],
+      [6, 8],
+      [11, 13],
+    ])
+    expect(ranges[0]).toMatchObject({
+      kind: "region",
+      collapsedText: `${ranges[3].collapsedText} (3 blocks)`,
+    })
+  })
+
+  const block = ['<tool-call with="x">', '</tool-call>']
+
+  test.each([
+    ["prose", ["Some text"]],
+    ["a chat-turn boundary", [":::", "", ":::Assistant"]],
+    ["a comment", ["<!-- not part of the run -->"]],
+    ["a code fence", ["```", ...block, "```"]],
+  ])("runs on either side of %s fold separately", (_label, gap) => {
+    const run = ["", ...block, "", ...block]
+    const second = 1 + run.length + gap.length
+    const text = [":::Assistant", ...run, ...gap, ...run, ":::"].join("\n")
     expect(toPairs(buildFoldingRanges(text))).toEqual([
-      [2, 3],
-      [5, 7],
-      [9, 11],
+      [1, 6], [2, 3], [5, 6],
+      [second, second + 5],
+      [second + 1, second + 2],
+      [second + 4, second + 5],
+    ])
+  })
+
+  test("a run at the start of the file needs a blank group anchor", () => {
+    const text = [...block, "", ...block, "", ...block].join("\n")
+    expect(toPairs(buildFoldingRanges(text))).toEqual([[0, 1], [3, 4], [6, 7]])
+    expect(toPairs(buildFoldingRanges(`\n${text}`))).toEqual([
+      [0, 8], [1, 2], [4, 5], [7, 8],
+    ])
+  })
+
+  test("overlapping block ranges break a run without preventing later groups", () => {
+    const text = [
+      "text", "", ...block, "", ...block, "",
+      '<thought-block provider="openai">', "", ...block,
+      '</thought-block>', "", ...block, "", ...block,
+    ].join("\n")
+    expect(toPairs(buildFoldingRanges(text))).toEqual([
+      [1, 6], [2, 3], [5, 6],
+      [8, 12], [10, 11],
+      [13, 18], [14, 15], [17, 18],
     ])
   })
 })
