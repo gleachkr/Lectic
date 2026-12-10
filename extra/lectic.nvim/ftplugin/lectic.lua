@@ -14,9 +14,13 @@ vim.keymap.set('n', vim.g.lectic_key_cancel_submit or '<localleader>c', require(
 
 vim.opt_local.foldmethod = "expr"
 
-vim.opt_local.foldexpr='v:lua.vim.lsp.foldexpr()'
-
-vim.opt_local.foldtext='v:lua.vim.lsp.foldtext()'
+if vim._foldupdate then
+    vim.opt_local.foldexpr = require('lectic.folding').option
+    vim.opt_local.foldtext = "v:lua.require'lectic.folding'.text()"
+else
+    vim.opt_local.foldexpr = 'v:lua.vim.lsp.foldexpr()'
+    vim.opt_local.foldtext = 'v:lua.vim.lsp.foldtext()'
+end
 
 local bufnr = vim.api.nvim_get_current_buf()
 

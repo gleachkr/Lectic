@@ -21,7 +21,7 @@ conversational LLM client.
 
 ## Requirements
 
-*   Neovim (0.7+ recommended, uses `vim.system`, `vim.uv`).
+*   Neovim 0.11+ (uses built-in LSP folding).
 *   The `lectic` executable installed and available in your `$PATH`.
 
 ## Installation
@@ -92,11 +92,15 @@ vim.g.lectic_spinner_steps = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", 
 5.  The plugin will stream the response back into the buffer below your
     prompt. A spinner indicates activity. The new response block will be
     highlighted.
-6.  Tool calls within the response will appear folded, showing the tool
-    name and optional intent (for example, `python — Check the parser`). Use
-    standard fold commands (`za`, `zo`, `zc`), or LSP hover (usually `K`) to
-    inspect the intent, arguments, and results.
-8.  To interrupt an LLM that's generating text, use the cancel submit mapping 
+6.  With the default folding settings, tool calls, inline attachments, and
+    thought blocks appear folded as soon as they are inserted. If you open
+    a block while its group is growing, it stays open and new blocks arrive
+    folded. Prose still streams as it arrives. The LSP supplies the final
+    fold labels, including the tool name and optional intent (for example,
+    `python — Check the parser`). Use standard fold commands (`za`, `zo`,
+    `zc`), or LSP hover (usually `K`) to inspect the intent, arguments, and
+    results.
+7.  To interrupt an LLM that's generating text, use the cancel submit mapping
     (default `<localleader>c`).
 
 ## Working Directory
@@ -148,3 +152,19 @@ You can use any Neovim Lua API this way, for example to play a sound,
 open a floating window, or trigger a custom autocmd. See the
 [hooks documentation](https://gleachkr.github.io/Lectic/automation/02_hooks.html) for 
 more details on available hook events and environment variables.
+
+## Testing streamed folds
+
+From the repository root, run the stream parser test with:
+
+```sh
+nvim --headless -u NONE -i NONE -l extra/lectic.nvim/tests/stream.lua
+```
+
+To check Neovim's redraw frames, pass a built Lectic executable to the UI
+regression test. It uses the real LSP but does not call a model. This test
+requires Python 3 and `msgpack`.
+
+```sh
+python3 extra/lectic.nvim/tests/screenpaint.py /path/to/lectic
+```
