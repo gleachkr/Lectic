@@ -31,6 +31,44 @@ import type { OutputConfig } from "@anthropic-ai/sdk/resources"
 import { Messages } from "../constants/messages"
 import { anthropicServiceTier } from "./modelControls"
 
+// Claude Code's request defaults, not the models' maximum output sizes.
+// Normalize Bedrock model/profile IDs without changing the ID sent to AWS.
+function defaultMaxTokens(model: string): number {
+  const family = model
+    .replace(/^arn:[^:]+:bedrock:[^:]*:[^:]*:(?:foundation-model|inference-profile)\//, "")
+    .replace(/^(?:[a-z0-9-]+\.)?anthropic\./, "")
+    .replace(/-v\d+:\d+$/, "")
+    .replace(/-(?:\d{8}|latest)$/, "")
+
+  switch (family) {
+    case "claude-opus-5-5":
+    case "claude-sonnet-5-5":
+    case "claude-haiku-5-5":
+    case "claude-fable-5-2":
+    case "claude-mythos-5-2":
+      return 128_000
+    case "claude-opus-5":
+    case "claude-sonnet-5":
+    case "claude-fable-5":
+    case "claude-fable-5-1":
+    case "claude-mythos-5":
+    case "claude-mythos-5-1":
+    case "claude-opus-4-6":
+    case "claude-opus-4-7":
+    case "claude-opus-4-8":
+      return 64_000
+    case "claude-3-sonnet":
+    case "claude-3-5-haiku":
+    case "claude-3-5-sonnet":
+      return 8192
+    case "claude-3-haiku":
+    case "claude-3-opus":
+      return 4096
+    default:
+      return 32_000
+  }
+}
+
 // Yield text deltas and complete thought blocks from an
 // Anthropic stream, preserving provider ordering.
 export async function* anthropicStreamChunks(
@@ -434,11 +472,11 @@ export class AnthropicBackend extends Backend<
     Logger.debug("anthropic - messages", messages)
 
     const stream = this.client.messages.stream({
-      max_tokens: lectic.header.interlocutor.max_tokens || 2048,
+      // The Messages API requires a cap, and thinking counts toward it.
+      max_tokens: lectic.header.interlocutor.max_tokens ?? defaultMaxTokens(model),
       system: systemPrompt(lectic),
       messages,
       model,
-      temperature: lectic.header.interlocutor.temperature,
       tools: getTools(lectic),
       output_config,
       service_tier: serviceTier,
@@ -461,6 +499,15 @@ export class AnthropicBackend extends Backend<
 
   protected finalHasToolCalls(final: Anthropic.Messages.Message): boolean {
     return final.stop_reason === "tool_use"
+  }
+
+  protected override validateFinal(final: Anthropic.Messages.Message): void {
+    if (final.stop_reason !== "max_tokens") return
+
+    const hasText = final.content.some(
+      (block) => block.type === "text" && block.text.trim(),
+    )
+    throw new Error(Messages.anthropic.maxTokensReached(hasText))
   }
 
   protected finalUsage(final: Anthropic.Messages.Message): BackendUsage {
@@ -559,6 +606,10 @@ export class AnthropicBedrockBackend extends AnthropicBackend {
     super()
     this.provider = LLMProvider.AnthropicBedrock
     this.defaultModel = "us.anthropic.claude-sonnet-4-20250514-v1:0"
-    this.client = new AnthropicBedrock({ maxRetries: 5 })
+    this.client = new AnthropicBedrock({
+      maxRetries: 5,
+      // The SDK copies this header into the Bedrock Runtime request body.
+      defaultHeaders: { "anthropic-version": "bedrock-2023-05-31" },
+    })
   }
 }

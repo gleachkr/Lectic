@@ -73,6 +73,14 @@ export const Messages = {
     baseNull: () => `Something went wrong, got null for interlocutor`,
   },
 
+  anthropic: {
+    maxTokensReached: (hasText: boolean) =>
+      (hasText
+        ? "Anthropic reached the max_tokens limit. The response is incomplete."
+        : "Anthropic reached the max_tokens limit before returning any text.") +
+      "\nRaise max_tokens or lower thinking_effort if your model supports it.",
+  },
+
   // Macro
   macro: {
     nameMissing: () => `Macro needs to be given with a "name" field.`,

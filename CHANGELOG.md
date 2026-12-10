@@ -35,6 +35,8 @@ for a tag and publish them on the corresponding GitHub Release.
 - The A2A server, client tool, monitor, configuration, and SDK dependency.
 - Deprecated CLI aliases `-s`/`--short`, `-S`/`--Short`, and `-q`/`--quiet`.
   Use `--format block`, `--format raw`, and `--format none` instead.
+- Anthropic and Anthropic/Bedrock no longer send `temperature`. Existing
+  configurations still load; the setting has no effect on these providers.
 
 ### Fixed
 
@@ -42,6 +44,10 @@ for a tag and publish them on the corresponding GitHub Release.
   providers and transcript replay instead of preserving that response after
   the replacement context.
 - Flaky Codex API handling.
+- Anthropic and Anthropic/Bedrock now use Claude Code’s model-based
+  output-token defaults. A token-limit stop shows an error after any
+  partial reply in transcript output, without changing the file when
+  using `--inplace`.
 
 ## v0.0.3 - 2026-03-31
 

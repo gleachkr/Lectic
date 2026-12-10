@@ -1,5 +1,5 @@
 import { describe, it, expect, afterAll } from 'bun:test'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { createServer, type Server, type ServerResponse } from 'http'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
@@ -152,6 +152,79 @@ describe('main generate CLI flags', () => {
         expect(result.stdout).toContain(
             "You can't use --inplace without --file"
         )
+    })
+
+    it('prints an Anthropic token-limit error without saving the turn', async () => {
+        const file = join(dir, 'truncated.lec')
+        const original = `---
+interlocutor:
+    name: Assistant
+    prompt: Be helpful.
+    provider: anthropic
+    model: claude-opus-5-5
+    max_tokens: 8
+---
+
+Hello
+`
+        writeFileSync(file, original)
+
+        const server = Bun.serve({
+            hostname: '127.0.0.1',
+            port: 0,
+            fetch: () => {
+                const events = [
+                    {
+                        type: 'message_start',
+                        message: {
+                            id: 'msg_partial', type: 'message', role: 'assistant',
+                            model: 'claude-opus-5-5', content: [],
+                            stop_reason: null, stop_sequence: null,
+                            usage: { input_tokens: 1, output_tokens: 0 },
+                        },
+                    },
+                    {
+                        type: 'content_block_start', index: 0,
+                        content_block: { type: 'text', text: '' },
+                    },
+                    {
+                        type: 'content_block_delta', index: 0,
+                        delta: { type: 'text_delta', text: 'The answer is' },
+                    },
+                    { type: 'content_block_stop', index: 0 },
+                    {
+                        type: 'message_delta',
+                        delta: { stop_reason: 'max_tokens', stop_sequence: null },
+                        usage: { output_tokens: 8 },
+                    },
+                    { type: 'message_stop' },
+                ]
+                const body = events.map(event => (
+                    `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`
+                )).join('')
+                return new Response(body, {
+                    headers: { 'content-type': 'text/event-stream' },
+                })
+            },
+        })
+        try {
+            const result = await runMain(['--format', 'block', '-if', file], {
+                ANTHROPIC_API_KEY: 'test-key',
+                ANTHROPIC_BASE_URL: server.url.origin,
+            })
+            expect(result.exitCode).toBe(1)
+            expect(result.stdout).toBe([
+                ':::Assistant', '',
+                'The answer is', '',
+                '<error>',
+                'Anthropic reached the max_tokens limit. The response is incomplete.',
+                'Raise max_tokens or lower thinking_effort if your model supports it.',
+                '</error>', '', ':::',
+            ].join('\n'))
+            expect(readFileSync(file, 'utf8')).toBe(original)
+        } finally {
+            await server.stop(true)
+        }
     })
 
     it('waits for background run_end hooks before exit', async () => {

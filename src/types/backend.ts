@@ -679,6 +679,9 @@ export abstract class Backend<TMessage, TFinal> {
 
   protected abstract finalUsage(final: TFinal): BackendUsage | undefined
 
+  // Called when no tool result or hook output will trigger another pass.
+  protected validateFinal?(final: TFinal): void
+
   protected abstract applyReset(
     messages: TMessage[],
     resetAttachments: InlineAttachment[],
@@ -866,7 +869,10 @@ export abstract class Backend<TMessage, TFinal> {
         effectiveToolCalls
         || pendingHookRes.some((a) => inlineRecordNotFinal(a))
 
-      if (!needsFollowUp) return
+      if (!needsFollowUp) {
+        this.validateFinal?.(reply)
+        return
+      }
 
       loopCount++
 
