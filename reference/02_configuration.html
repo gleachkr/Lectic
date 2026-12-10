@@ -81,7 +81,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-c4524a14520acb9330a778e869499311.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-7897a982fb2bf72e5ce8d0c39ca7a929.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "sidebar",
   "copy-button": false,
@@ -515,8 +515,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><code>provider</code>: The LLM provider to use. Supported values include <code>anthropic</code>, <code>anthropic/bedrock</code>, <code>openai</code> (Responses API), <code>openai/chat</code> (legacy Chat Completions), <code>gemini</code>, <code>ollama</code>, and <code>openrouter</code>.</li>
 <li><code>model</code>: The specific model to use, e.g., <code>claude-sonnet-4-6</code>.</li>
 <li><code>account</code>: Optional credential selector. For API-key based providers, this is the API key to use and it may also be loaded from <code>file:</code> or <code>exec:</code>. For <code>provider: codex</code>, this selects a named Codex login so you can keep separate credentials per account.</li>
-<li><code>temperature</code>: A number between 0 and 1 controlling the randomness of the output.</li>
-<li><code>max_tokens</code>: The maximum number of tokens to generate in a response.</li>
+<li><code>temperature</code>: A number between 0 and 1 controlling the randomness of the output. Anthropic and Anthropic/Bedrock ignore this setting.</li>
+<li><code>max_tokens</code>: The maximum number of tokens to generate per model request. Anthropic and Anthropic/Bedrock require a cap. If <code>max_tokens</code> is unset, Lectic follows Claude Code’s model-based defaults: for example, 128,000 for Opus, Sonnet, and Haiku 5.5; 64,000 for Opus 4.6–4.8, Opus 5, and Sonnet 5; and 32,000 for Sonnet 4.6 and unrecognized model IDs. Some older models use smaller defaults. Thinking counts toward this cap, which applies separately to each pass of a tool-use turn. If the cap cuts the turn short, Lectic exits nonzero. Transcript output shows any partial reply followed by an error, but <code>--inplace</code> leaves the original conversation file unchanged. Other providers use their own defaults when <code>max_tokens</code> is omitted.</li>
 <li><code>max_tool_use</code>: The maximum number of tool calls the LLM is allowed to make in a single turn.</li>
 <li><code>thinking_effort</code>: Optional hint about how much effort to spend reasoning. One of <code>none</code>, <code>low</code>, <code>medium</code>, <code>high</code>, <code>xhigh</code>, or <code>max</code>. Supported values vary by provider and model. Newer OpenAI and Codex models support <code>xhigh</code>; GPT-5.6 Sol also supports <code>max</code>. Anthropic models with adaptive thinking support <code>max</code>, and newer model families may also support <code>xhigh</code>. Gemini supports values through <code>high</code>; use <code>thinking_budget</code> when an exact Gemini thinking-token budget is required.</li>
 <li><code>thinking_budget</code>: Optional integer token budget for providers that support structured thinking phases (Anthropic, Anthropic/Bedrock, Gemini). Ignored by the <code>openai</code> and <code>openai/chat</code> providers.</li>

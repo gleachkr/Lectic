@@ -4963,8 +4963,19 @@ configuration.
   `exec:`. For `provider: codex`, this selects a named Codex login so
   you can keep separate credentials per account.
 - `temperature`: A number between 0 and 1 controlling the randomness of
-  the output.
-- `max_tokens`: The maximum number of tokens to generate in a response.
+  the output. Anthropic and Anthropic/Bedrock ignore this setting.
+- `max_tokens`: The maximum number of tokens to generate per model
+  request. Anthropic and Anthropic/Bedrock require a cap. If
+  `max_tokens` is unset, Lectic follows Claude Code’s model-based
+  defaults: for example, 128,000 for Opus, Sonnet, and Haiku 5.5; 64,000
+  for Opus 4.6–4.8, Opus 5, and Sonnet 5; and 32,000 for Sonnet 4.6 and
+  unrecognized model IDs. Some older models use smaller defaults.
+  Thinking counts toward this cap, which applies separately to each pass
+  of a tool-use turn. If the cap cuts the turn short, Lectic exits
+  nonzero. Transcript output shows any partial reply followed by an
+  error, but `--inplace` leaves the original conversation file
+  unchanged. Other providers use their own defaults when `max_tokens` is
+  omitted.
 - `max_tool_use`: The maximum number of tool calls the LLM is allowed to
   make in a single turn.
 - `thinking_effort`: Optional hint about how much effort to spend
@@ -5418,8 +5429,8 @@ The server catches errors before you run the file:
 
 ### Folding
 
-Tool calls and inline attachments can be long. The LSP provides folding
-ranges so your editor can collapse them:
+Tool calls, inline attachments, and thought blocks can be long. The LSP
+provides folding ranges so your editor can collapse them:
 
 ``` markdown
 :::Assistant
@@ -5432,7 +5443,17 @@ Based on the search results...
 :::
 ```
 
-Both Neovim and VS Code plugins enable folding by default.
+When two or more of these blocks are separated only by blank lines, the
+LSP also offers an outer fold for the whole run. It starts on the blank
+line immediately before the first block and uses the last block’s label
+plus a block count. Lectic writes two blank lines before generated
+blocks so one remains visible above a closed group. Opening the group
+lets you expand the blocks individually. A run at the very start of the
+file has only individual folds if there is no blank line to start the
+group on.
+
+Both Neovim and VS Code plugins enable folding by default. Whether the
+fold label is displayed depends on the editor.
 
 ### Hover Information
 

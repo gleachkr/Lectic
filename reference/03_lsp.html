@@ -81,7 +81,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-c4524a14520acb9330a778e869499311.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-7897a982fb2bf72e5ce8d0c39ca7a929.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "sidebar",
   "copy-button": false,
@@ -493,7 +493,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="folding" class="level3">
 <h3 class="anchored" data-anchor-id="folding">Folding</h3>
-<p>Tool calls and inline attachments can be long. The LSP provides folding ranges so your editor can collapse them:</p>
+<p>Tool calls, inline attachments, and thought blocks can be long. The LSP provides folding ranges so your editor can collapse them:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>:::Assistant</span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="dt">&lt;</span><span class="kw">tool-call</span><span class="ot"> with</span><span class="op">=</span><span class="st">"search"</span><span class="dt">&gt;</span>        ← Fold starts here</span>
@@ -502,7 +502,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>Based on the search results...</span>
 <span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>:::</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>Both Neovim and VS Code plugins enable folding by default.</p>
+<p>When two or more of these blocks are separated only by blank lines, the LSP also offers an outer fold for the whole run. It starts on the blank line immediately before the first block and uses the last block’s label plus a block count. Lectic writes two blank lines before generated blocks so one remains visible above a closed group. Opening the group lets you expand the blocks individually. A run at the very start of the file has only individual folds if there is no blank line to start the group on.</p>
+<p>Both Neovim and VS Code plugins enable folding by default. Whether the fold label is displayed depends on the editor.</p>
 </section>
 <section id="hover-information" class="level3">
 <h3 class="anchored" data-anchor-id="hover-information">Hover Information</h3>
