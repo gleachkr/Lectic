@@ -1,4 +1,5 @@
 import { createWriteStream } from "fs"
+import { writeFile } from "node:fs/promises"
 import { dirname } from "path"
 
 import { program, type OptionValues } from "commander"
@@ -6,6 +7,8 @@ import { program, type OptionValues } from "commander"
 import { version } from "../package.json"
 import { getBackend } from "./backends/util"
 import { Logger } from "./logging/logger"
+import { parseAssistantMessage, type ParsedMessage, type PrivateBlock }
+  from "./parsing/assistantContent"
 import { getYaml, parseLectic } from "./parsing/parse"
 import { type Lectic } from "./types/lectic"
 import { AssistantMessage } from "./types/message"
@@ -14,6 +17,7 @@ import {
   HookExecutionTracker,
   runHooksNoInline,
   type BackendUsage,
+  type ToolLifecycleEvent,
 } from "./types/backend"
 import {
   getIncludes,
@@ -21,16 +25,30 @@ import {
 } from "./utils/cli"
 import { lecticEnv } from "./utils/xdg"
 
-const OUTPUT_FORMATS = ["full", "block", "raw", "clean", "none"] as const
+const OUTPUT_FORMATS = [
+  "full", "block", "raw", "clean", "none", "jsonl",
+] as const
 
 type OutputFormat = (typeof OUTPUT_FORMATS)[number]
+
+type RunEvent = ToolLifecycleEvent
+  | { type: "run_start"; version: 1; run_id: string }
+  | { type: "text_delta"; text: string }
+  | { type: "run_end"; status: "ok"; message: ParsedMessage;
+      usage?: BackendUsage; transcript?: string }
+  | { type: "run_end"; status: "error" | "interrupted"; error: string;
+      usage?: BackendUsage }
+
+function writeEvent(event: RunEvent): Promise<void> {
+  return Logger.write(JSON.stringify(event) + "\n")
+}
 
 function isOutputFormat(value: string): value is OutputFormat {
   return OUTPUT_FORMATS.includes(value as OutputFormat)
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : JSON.stringify(error)
+  return error instanceof Error ? error.message : String(error)
 }
 
 function signalExitCode(signal: string): number {
@@ -61,16 +79,21 @@ async function validateOptions(
   opts: OptionValues
 ): Promise<OutputFormat> {
 
-  if (opts["inplace"] && !opts["file"]) {
+  if (opts["inplace"] && !opts["file"] && (
+    opts["version"] || String(opts["format"]).toLowerCase() !== "jsonl"
+  )) {
     await failAndExit("You can't use --inplace without --file")
   }
-
   if (opts["version"]) {
     await Logger.write(`${version}\n`)
     process.exit(0)
   }
 
-  return resolveOutputFormat(opts)
+  const format = await resolveOutputFormat(opts)
+  if (format !== "jsonl" && opts["jsonlTranscript"]) {
+    await failAndExit("--jsonl-transcript requires --format jsonl")
+  }
+  return format
 }
 
 function addUsage(
@@ -117,7 +140,8 @@ export async function generate() {
   const showBlock = format === "full" || format === "block"
   const showRaw = showBlock || format === "raw"
   const showClean = format === "clean"
-  const showErrors = format !== "none"
+  const jsonl = format === "jsonl"
+  const showErrors = format !== "none" && !jsonl
 
   if (opts["log"]) Logger.logfile = opts["log"]
 
@@ -125,15 +149,14 @@ export async function generate() {
 
   if (format === "none") Logger.outfile = createWriteStream("/dev/null")
 
-  const lecticString = await getLecticString(opts)
-
-  if (format === "full") await Logger.write(`${lecticString.trim()}\n\n`)
-
   let lectic: Lectic | undefined
   let exitCode = 0
   let headerPrinted = false
   let blockClosed = false
   let finalizePromise: Promise<void> | undefined
+  let terminalPromise: Promise<void> | undefined
+  let result: ParsedMessage | undefined
+  let transcript: string | undefined
   let removeSignalHandlers = () => {}
   let shutdownRequested = false
 
@@ -173,6 +196,13 @@ export async function generate() {
         runEndEnv["TOKEN_USAGE_TOTAL"] = String(tokenTotals.total)
       }
 
+      const reportHookError = async (error: unknown) => {
+        if (exitCode === 0) exitCode = 1
+        const message = errorMessage(error)
+        runErrorMessage ??= message
+        if (!jsonl) await Logger.write(`\n<hook-error>\n${message}\n</hook-error>`)
+      }
+
       try {
         runHooksNoInline(
           getScopedHooks(lectic),
@@ -181,15 +211,32 @@ export async function generate() {
           undefined,
           hookRunner,
         )
+      } catch (error) {
+        await reportHookError(error)
+      }
+      try {
         await hookRunner.drain()
       } catch (error) {
-        if (exitCode === 0) exitCode = 1
-        const message = errorMessage(error)
-        await Logger.write(`\n<hook-error>\n${message}\n</hook-error>`)
+        await reportHookError(error)
       }
     })()
 
     return finalizePromise
+  }
+
+  const finishRun = async () => {
+    await finalizeRun()
+    if (!jsonl) return
+    terminalPromise ??= writeEvent(exitCode === 0 && result
+      ? { type: "run_end", status: "ok", message: result,
+          usage: tokenTotals, transcript }
+      : { type: "run_end", status: shutdownRequested ? "interrupted" : "error",
+          error: runErrorMessage ?? "No run result", usage: tokenTotals })
+    await terminalPromise
+  }
+
+  const emit = async (event: RunEvent) => {
+    if (!shutdownRequested && !terminalPromise) await writeEvent(event)
   }
 
   const installSignalHandlers = (footer: string) => {
@@ -209,11 +256,17 @@ export async function generate() {
         } catch (error) {
           toolHookError = error
         }
-        await finalizeRun()
-        if (toolHookError) throw toolHookError
+        if (toolHookError && !jsonl) {
+          await Logger.write(`\n<hook-error>\n${errorMessage(toolHookError)}\n</hook-error>`)
+        }
+        await finishRun()
         process.exit(exitCode)
       })().catch((error: unknown) => {
         const message = errorMessage(error)
+        if (jsonl) {
+          console.error(message)
+          process.exit(exitCode)
+        }
         void Logger.write(`\n<hook-error>\n${message}\n</hook-error>`)
           .finally(() => process.exit(exitCode))
       })
@@ -228,15 +281,26 @@ export async function generate() {
   }
 
   try {
+    if (jsonl) {
+      installSignalHandlers(":::")
+      await emit({ type: "run_start", version: 1, run_id: runId })
+      if (opts["inplace"] && !opts["file"]) {
+        throw new Error("You can't use --inplace without --file")
+      }
+    }
+    const lecticString = await getLecticString(opts)
+    if (shutdownRequested) return
+    if (format === "full") await Logger.write(`${lecticString.trim()}\n\n`)
     lectic = await parseAndInitializeLectic(
       lecticString, opts["macros"] !== false,
     )
 
+    if (shutdownRequested) return
     const backend = getBackend(lectic.header.interlocutor)
     const header = `:::${lectic.header.interlocutor.name}\n\n`
     const footer = `:::`
 
-    installSignalHandlers(footer)
+    if (!jsonl) installSignalHandlers(footer)
 
     runHooksNoInline(getScopedHooks(lectic), "run_start", {
       RUN_ID: runId,
@@ -253,9 +317,16 @@ export async function generate() {
 
     let assistantRaw = ""
     let cleanNeedsSeparator = false
+    let backendError: Error | undefined
+    const privateBlocks: PrivateBlock[] = []
 
     for await (const chunk of backend.evaluate(lectic, {
       hookRunner,
+      onTool: jsonl ? emit : undefined,
+      onPrivateBlock: jsonl ? (offset, length, kind) => {
+        privateBlocks.push({ offset, length, kind })
+      } : undefined,
+      onRunError: jsonl ? error => { backendError = error } : undefined,
       onAssistantPassText: (text, info) => {
         tokenTotals = addUsage(tokenTotals, info.usage)
 
@@ -264,6 +335,10 @@ export async function generate() {
         }
       },
       onAssistantTextDelta: async (text) => {
+        if (jsonl) {
+          if (text) await emit({ type: "text_delta", text })
+          return
+        }
         if (!showClean) return
 
         if (cleanNeedsSeparator) {
@@ -282,30 +357,34 @@ export async function generate() {
       if (showRaw) await Logger.write(chunk)
     }
 
-    if (shutdownRequested) {
-      await closeOutputBlock(footer)
-      await finalizeRun()
-      process.exit(exitCode)
-    }
+    if (shutdownRequested) return
+    if (backendError) throw backendError
 
-    lectic.body.messages.push(new AssistantMessage({
+    const message = new AssistantMessage({
       content: assistantRaw,
       interlocutor: lectic.header.interlocutor,
-    }))
+    })
+    lectic.body.messages.push(message)
+    if (jsonl) result = parseAssistantMessage(message, privateBlocks)
 
     await closeOutputBlock(footer)
     lectic.body.raw += footer
+    if (shutdownRequested) return
 
-    if (opts["inplace"] && opts["file"]) {
-      Logger.outfile = createWriteStream(opts["file"])
-      await Logger.write(`${lecticString.trim()}\n\n`)
-      await Logger.write(header)
-      await Logger.write(assistantRaw)
-      await Logger.write(footer)
+    if (opts["inplace"] || opts["jsonlTranscript"]) {
+      const updated = `${lecticString.trim()}\n\n${header}${assistantRaw}${footer}`
+      if (opts["inplace"]) {
+        if (jsonl) {
+          await writeFile(opts["file"], updated)
+        } else {
+          Logger.outfile = createWriteStream(opts["file"])
+          await Logger.write(updated)
+        }
+      }
+      if (opts["jsonlTranscript"]) transcript = updated
     }
-
-    exitCode = 0
   } catch (error) {
+    if (shutdownRequested) return
     exitCode = 1
     runErrorMessage = errorMessage(error)
 
@@ -323,9 +402,15 @@ export async function generate() {
       }
     }
   } finally {
-    await finalizeRun()
-    removeSignalHandlers()
+    // The signal handler owns teardown on interruption.
+    if (!shutdownRequested) {
+      try {
+        await finishRun()
+      } finally {
+        if (!shutdownRequested) removeSignalHandlers()
+      }
+    }
   }
 
-  process.exit(exitCode)
+  if (!shutdownRequested) process.exit(exitCode)
 }

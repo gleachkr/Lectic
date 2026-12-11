@@ -32,7 +32,7 @@ export async function readLiveConfig(
     parsed = await runChild({
       command, args: ["parse", "-f", seed,
         "--effective-header"], input: "", cwd,
-      phase: "parse", timeoutMs: 10_000, maxBytes: 4 * 1024 * 1024,
+      timeoutMs: 10_000, maxBytes: 4 * 1024 * 1024,
     })
   } catch {
     // Parse diagnostics can quote private YAML values. Do not print them.

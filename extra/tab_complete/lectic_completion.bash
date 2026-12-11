@@ -214,14 +214,14 @@ _lectic_complete() {
   COMPREPLY=()
 
   if [[ "${prev}" == "--format" ]]; then
-    COMPREPLY=( $(compgen -W "full block raw clean none" -- "${cur}") )
+    COMPREPLY=( $(compgen -W "full block raw clean none jsonl" -- "${cur}") )
     return 0
   fi
 
   if [[ "${cur}" == --format=* ]]; then
     local value_prefix="${cur#--format=}"
     COMPREPLY=(
-      $(compgen -W "full block raw clean none" -- "${value_prefix}" \
+      $(compgen -W "full block raw clean none jsonl" -- "${value_prefix}" \
         | sed 's|^|--format=|')
     )
     return 0
@@ -266,7 +266,7 @@ _lectic_complete() {
   if [[ -z "${subcmd_idx}" ]]; then
     # No subcommand yet. Offer global options and known subcommands.
     local global_opts
-    global_opts="--no-macros --format -f --file "
+    global_opts="--no-macros --jsonl-transcript --format -f --file "
     global_opts+="-i --inplace -l --log -v --version -h --help"
 
     if [[ "${cur}" == -* ]]; then

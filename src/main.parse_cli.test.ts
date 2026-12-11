@@ -36,6 +36,11 @@ async function runMain(
     return { exitCode, stdout, stderr }
 }
 
+function readEvents(stdout: string) {
+    expect(stdout.endsWith('\n')).toBe(true)
+    return stdout.slice(0, -1).split('\n').map(line => JSON.parse(line))
+}
+
 async function waitForExists(path: string, timeoutMs = 1000): Promise<boolean> {
     const deadline = Date.now() + timeoutMs
 
@@ -153,6 +158,116 @@ describe('main generate CLI flags', () => {
             "You can't use --inplace without --file"
         )
     })
+
+    it('frames generation setup errors as JSONL', async () => {
+        const result = await runMain(['--format', 'jsonl', '-f',
+            join(dir, 'missing.lec')])
+        expect(result.exitCode).toBe(1)
+        const events = readEvents(result.stdout)
+        expect(events).toHaveLength(2)
+        expect(events[0]).toMatchObject({ type: 'run_start', version: 1 })
+        expect(events[1]).toMatchObject({ type: 'run_end', status: 'error' })
+        expect(events[1]).not.toHaveProperty('message')
+    })
+
+    it('streams tool lifecycle and a final parsed message without payloads',
+        async () => {
+            const original = [
+                '---', 'interlocutor:', '  name: Assistant', '  prompt: hi',
+                '  provider: openai/chat', '  model: gpt-test', '  tools:',
+                '    - name: echo_result',
+                '      exec: echo',
+                '---', '', 'PRIVATE INPUT', '',
+            ].join('\n')
+            const file = join(dir, 'jsonl.lec')
+            let pass = 0
+            let openFence = false
+            const final = '```result\nAn answer with 雪 and \u2028.\n```'
+            const server = createServer((_req, res) => {
+                res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+                const emit = (delta: object, finish_reason: string | null) =>
+                    writeOpenAIStreamChunk(res, {
+                        id: 'chatcmpl-test', object: 'chat.completion.chunk',
+                        created: 0, model: 'gpt-test',
+                        choices: [{ index: 0, delta, finish_reason }],
+                        ...(finish_reason ? { usage: {
+                            prompt_tokens: 2, completion_tokens: 1, total_tokens: 3,
+                        } } : {}),
+                    })
+                if (++pass % 2 === 1) {
+                    emit({ role: 'assistant', content: openFence ? '~~~' : 'Checking.' }, null)
+                    emit({ tool_calls: [{
+                        index: 0, id: 'a-call', type: 'function',
+                        function: { name: 'echo_result', arguments:
+                            JSON.stringify({ argv: ['PRIVATE TOOL DATA'] }) },
+                    }] }, 'tool_calls')
+                } else {
+                    emit({ role: 'assistant', content: openFence
+                        ? `~~~\n\n${final}` : final }, 'stop')
+                }
+                writeOpenAIStreamChunk(res, '[DONE]')
+                res.end()
+            })
+            const baseURL = await listenForOpenAI(server)
+            const env = { OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: baseURL }
+            try {
+                writeFileSync(file, original)
+                const result = await runMain(['--format', 'jsonl', '-if', file], env)
+                expect(result.exitCode).toBe(0)
+                expect(result.stderr).toBe('')
+                const events = readEvents(result.stdout)
+                expect(events.map(event => event.type)).toEqual([
+                    'run_start', 'text_delta', 'tool_start', 'tool_end',
+                    'text_delta', 'run_end',
+                ])
+                expect(events[1]).toEqual({ type: 'text_delta', text: 'Checking.' })
+                expect(events[2]).toMatchObject({ name: 'echo_result' })
+                expect(events[3]).toMatchObject({ id: events[2].id, status: 'ok' })
+                expect(events[3].duration_ms).toBeGreaterThanOrEqual(0)
+                expect(events[4]).toMatchObject({ text: final })
+                expect(events[5]).toMatchObject({
+                    status: 'ok', usage: { input: 4, output: 2, total: 6 },
+                    message: { role: 'assistant', name: 'Assistant' },
+                })
+                expect(events[5].message.content).toContainEqual({
+                    type: 'tool-call', value: '',
+                })
+                expect(events[5].message.content.at(-1)).toMatchObject({
+                    type: 'code', lang: 'result', value: 'An answer with 雪 and \u2028.',
+                })
+                expect(events[5]).not.toHaveProperty('transcript')
+                expect(result.stdout).not.toContain('PRIVATE')
+                expect(readFileSync(file, 'utf8')).toContain('PRIVATE TOOL DATA')
+
+                // In the middle of an open fence, the same serialized tool
+                // block would parse as literal code if not removed first.
+                openFence = true
+                writeFileSync(file, original)
+                const archive = await runMain([
+                    '--format', 'jsonl', '--jsonl-transcript', '-f', file,
+                ], env)
+                expect(archive.exitCode).toBe(0)
+                const end = readEvents(archive.stdout).at(-1)!
+                expect(JSON.stringify(end.message)).not.toContain('PRIVATE')
+                expect(end.transcript).toContain('PRIVATE INPUT')
+                expect(end.transcript).toContain('PRIVATE TOOL DATA')
+                expect(readFileSync(file, 'utf8')).toBe(original)
+
+                const withHook = original.replace('interlocutor:', [
+                    'hooks:', '  - on: run_end', '    mode: background',
+                    '    do: bash -c "exit 42"', 'interlocutor:',
+                ].join('\n'))
+                writeFileSync(file, withHook)
+                const failed = await runMain(['--format', 'jsonl', '-f', file], env)
+                expect(failed.exitCode).toBe(1)
+                const error = readEvents(failed.stdout).at(-1)!
+                expect(error).toMatchObject({ type: 'run_end', status: 'error' })
+                expect(error.error).toContain('failed for run_end with exit code 42')
+                expect(error).not.toHaveProperty('message')
+            } finally {
+                await closeServer(server)
+            }
+        })
 
     it('prints an Anthropic token-limit error without saving the turn', async () => {
         const file = join(dir, 'truncated.lec')
@@ -274,12 +389,12 @@ Hello
         expect(await Bun.file(hookOut).text()).toBe('end')
     })
 
-    it('stops writing streamed output after SIGINT closes block', async () => {
-        const hookOut = join(dir, 'sigint-output-hook.txt')
-        const preOut = join(dir, 'sigint-output-pre.txt')
-        const file = join(dir, 'sigint-output.lec')
-        const cacheDir = join(dir, 'sigint-output-cache')
-        const stateDir = join(dir, 'sigint-output-state')
+    it.each(['block', 'jsonl'])('stops writing %s output after SIGINT', async (format) => {
+        const hookOut = join(dir, `${format}-sigint-output-hook.txt`)
+        const preOut = join(dir, `${format}-sigint-output-pre.txt`)
+        const file = join(dir, `${format}-sigint-output.lec`)
+        const cacheDir = join(dir, `${format}-sigint-output-cache`)
+        const stateDir = join(dir, `${format}-sigint-output-state`)
 
         const server = createServer((_req, res) => {
             res.writeHead(200, {
@@ -375,7 +490,7 @@ Hello
 
             const mainPath = resolve(import.meta.dir, 'main.ts')
             const proc = Bun.spawn({
-                cmd: [process.execPath, mainPath, '--format', 'block', '-f', file],
+                cmd: [process.execPath, mainPath, '--format', format, '-f', file],
                 cwd: process.cwd(),
                 env: {
                     ...process.env,
@@ -398,15 +513,24 @@ Hello
 
             expect(exitCode).toBe(130)
             expect(stderr).toBe('')
-            expect(stdout).toContain(':::Assistant')
+            if (format === 'jsonl') {
+                const events = readEvents(stdout)
+                expect(events.map(event => event.type)).toEqual([
+                    'run_start', 'text_delta', 'tool_start', 'run_end',
+                ])
+                expect(events.at(-1)).toMatchObject({ status: 'interrupted' })
+            } else {
+                expect(stdout).toContain(':::Assistant')
+                expect(stdout).toContain(':::')
+            }
             expect(stdout).toContain('before tool')
-            expect(stdout).toContain(':::')
             expect(stdout).not.toContain('TOOL_DONE')
             expect(stdout).not.toContain('<tool-call')
         } finally {
             await closeServer(server)
         }
     })
+
 
     it('runs run_end hooks before exiting on SIGINT', async () => {
         const hookOut = join(dir, 'run-end-sigint-hook.txt')

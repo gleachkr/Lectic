@@ -104,7 +104,7 @@ deduplication is not an exactly-once action guarantee.
 
 ## Lectic input and results
 
-Generation uses `lectic -f SEED --no-macros --format full`, with the adapter
+Generation uses `lectic -f SEED --no-macros --format jsonl`, with the adapter
 prompt and context on stdin, followed by EOF. The seed is not overwritten.
 The invocation directory and seed configuration base are preserved, including
 relative imports and `LECTIC_FILE`. Configuration is not flattened or
@@ -114,10 +114,10 @@ Generated context is JSON inside a fence longer than any backtick run in
 its payload. Macro suppression leaves all user-message directives literal;
 it does not disable tools, hooks, executable sources, or attachment loads.
 
-The completed record is parsed on stdin from the seed directory, not with
-`-f` pointing into managed state. Parsing does not initialize tools or
-execute loaders. Only a terminal status fence after successful child completion is eligible
-for delivery:
+The child must exit successfully and emit a complete version-1 stream with
+an `ok` terminal record. Live uses only that record's parsed assistant
+message, not the provisional events. There is no second parse subprocess.
+Only a terminal status fence in that message is eligible for delivery:
 
 ````text
 ```lectic-live-completed
@@ -134,8 +134,10 @@ fallback for malformed results. Raw stdout, intermediate prose, thought
 blocks, tool records and model-authored progress are never forwarded. A
 failed parse is not proof that an action did not occur; no work is retried.
 
-Generation output/diagnostics are capped at 1 MiB, parsed records at 4 MiB,
-and the seed at 512 KiB. Backend timeouts apply per subprocess phase.
+Generation events and diagnostics together are capped at 4 MiB, and the
+seed at 512 KiB. The backend timeout covers a single generation subprocess.
+Only with history enabled does Live request the full Markdown transcript
+(`--jsonl-transcript`) and save it as `run.lec`.
 Children use process groups with bounded TERM/KILL cleanup; tools escaping
 those groups require their own containment. Backend failures return fixed
 reason categories (child exit code, timeout, size limit, startup, invalid

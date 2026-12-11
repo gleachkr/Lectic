@@ -6,7 +6,7 @@ const terminal = {
   value: "Public finding.",
 }
 const parsed = (content: unknown[]) => ({
-  messages: [{ role: "assistant", content }],
+  role: "assistant", content,
 })
 
 test("only the final status fence is returned, not private context",
@@ -45,7 +45,7 @@ test("incomplete, error-bearing, and malformed output fails closed", () => {
       value: '{"status":"completed","summary":"old format"}' }]),
     parsed([{ ...terminal, value: "雪".repeat(
       Math.ceil((MAX_RESULT_BYTES + 1) / 3)) }]),
-    { messages: [{ role: "user", content: [terminal] }] },
+    { role: "user", content: [terminal] },
   ]) expect(() => extractResult(value)).toThrow()
 })
 

@@ -4,9 +4,8 @@ import { getIncludes, getLecticString, } from './utils/cli'
 import { dirname } from 'path'
 
 import { UserMessage, AssistantMessage } from './types/message'
-import { isSerializedCall } from './types/tool'
-import { isSerializedInlineAttachment } from './types/inlineAttachment'
-import { isSerializedThoughtBlock } from './types/thought'
+import { parseAssistantMessage, type ParsedMessage }
+    from './parsing/assistantContent'
 import { remark } from 'remark'
 import remarkDirective from 'remark-directive'
 import * as YAML from 'yaml'
@@ -14,48 +13,24 @@ import type { RootContent, Root } from 'mdast'
 import { Logger } from './logging/logger'
 import { isObjectRecord } from './types/guards'
 
-type ToolCallNode = {
-    type: 'tool-call'
-    value: string
-}
-
-type InlineAttachmentNode = {
-    type: 'inline-attachment'
-    value: string
-}
-
-type ThoughtBlockNode = {
-    type: 'thought-block'
-    value: string
-}
-
-type ParsedContentNode =
-    RootContent | ToolCallNode | InlineAttachmentNode | ThoughtBlockNode
-
-type ParsedMessage = {
-    role: 'user' | 'assistant'
-    name?: string
-    content: ParsedContentNode[]
-}
-
 type ParsedLectic = {
     header: unknown
     messages: ParsedMessage[]
 }
 
-function isToolCallNode(node: unknown ): node is ToolCallNode {
+function isToolCallNode(node: unknown ): node is { type: 'tool-call'; value: string } {
     return isObjectRecord(node) && 
         node["type"] === 'tool-call' && 
         typeof node["value"] === 'string'
 }
 
-function isInlineAttachmentNode(node: unknown): node is InlineAttachmentNode {
+function isInlineAttachmentNode(node: unknown): node is { type: 'inline-attachment'; value: string } {
     return isObjectRecord(node) && 
         node["type"] === 'inline-attachment' && 
         typeof node["value"] === 'string'
 }
 
-function isThoughtBlockNode(node: unknown): node is ThoughtBlockNode {
+function isThoughtBlockNode(node: unknown): node is { type: 'thought-block'; value: string } {
     return isObjectRecord(node) &&
         node["type"] === 'thought-block' &&
         typeof node["value"] === 'string'
@@ -110,28 +85,7 @@ async function handleParse(opts: ParseOpts) {
             const ast = remark().use(remarkDirective).parse(msg.raw)
             messages.push({ role: 'user', content: ast.children })
         } else if (msg instanceof AssistantMessage) {
-            const ast = remark().use(remarkDirective).parse(msg.raw)
-            const content: ParsedContentNode[] = []
-            
-            for (const node of ast.children) {
-                if (node.type === 'html') {
-                    if (isSerializedCall(node.value)) {
-                        content.push({ type: 'tool-call', value: node.value })
-                        continue
-                    }
-                    if (isSerializedInlineAttachment(node.value)) {
-                        content.push({ type: 'inline-attachment', value: node.value })
-                        continue
-                    }
-                    if (isSerializedThoughtBlock(node.value)) {
-                        content.push({ type: 'thought-block', value: node.value })
-                        continue
-                    }
-                }
-                content.push(node)
-            }
-            
-            messages.push({ role: 'assistant', name: msg.name, content: content })
+            messages.push(parseAssistantMessage(msg))
         }
     }
     

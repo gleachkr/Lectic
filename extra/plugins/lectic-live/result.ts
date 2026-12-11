@@ -8,12 +8,8 @@ export type BackendResult = {
   summary: string
 }
 
-export function extractResult(parsed: unknown): BackendResult {
-  const messages = record(parsed)["messages"]
-  if (!Array.isArray(messages) || !messages.length) {
-    throw new Error("Missing completed backend record")
-  }
-  const last = record(messages.at(-1))
+export function extractResult(message: unknown): BackendResult {
+  const last = record(message)
   if (last["role"] !== "assistant" || !Array.isArray(last["content"])) {
     throw new Error("Backend did not end with an assistant answer")
   }

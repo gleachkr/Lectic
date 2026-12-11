@@ -9,6 +9,9 @@ for a tag and publish them on the corresponding GitHub Release.
 
 ### Added
 
+- `--format jsonl` for machine-readable generation events and a parsed final
+  assistant message. Lectic Live uses it instead of reparsing generation
+  output in a second subprocess.
 - `interlocutor.account` for per-interlocutor credential selection,
   including named Codex logins and external `file:` / `exec:` sources.
 - A local editor bridge in the LSP plus an optional `lectic editor`

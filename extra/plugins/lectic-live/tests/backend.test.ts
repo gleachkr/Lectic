@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test"
-import { readFile } from "node:fs/promises"
+import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { runChild, runLectic, type RunOptions } from "../lectic-runner"
+import { runLectic, type RunOptions } from "../lectic-runner"
 import { decodeEvent, type LiveEvent } from "../protocol"
 import { Coordinator } from "./openai-fixture"
-import { fakeCommand, realCommand, workspace } from "./helpers"
+import { backendContext, fakeCommand, workspace } from "./helpers"
 import events from "./fixtures/events.json"
 
 const wire = events.map(event => decodeEvent(JSON.stringify(event))!)
@@ -119,14 +119,37 @@ for (const mode of ["throw", "zero-error", "malformed"]) {
   }, 15_000)
 }
 
-test("real CLI parse works with a managed record on stdin at seed base",
+test("one backend child is enough, but incomplete streams are rejected",
   async () => {
     const ws = await workspace()
     try {
-      const result = JSON.parse(await runChild({
-        command: realCommand, args: ["parse"], input: ws.source,
-        cwd: join(ws.cwd, "docs"), env: ws.env,
-      }))
-      expect(result.messages[0].role).toBe("user")
+      const start = { type: "run_start", version: 1, run_id: "fixture" }
+      const end = { type: "run_end", status: "ok", message: {
+        role: "assistant", content: [{ type: "code",
+          lang: "lectic-live-completed", value: "Done." }],
+      } }
+      const stream = (...events: object[]) =>
+        events.map(event => JSON.stringify(event) + "\n").join("")
+      const valid = stream(start, { type: "text_delta", text: "雪\u2028" }, end)
+      const fixture = join(ws.dir, "generation-only.ts")
+      await writeFile(fixture, `
+        if (!process.argv.includes("jsonl") || process.argv.includes("parse")) {
+          process.exit(13)
+        }
+        await Bun.stdin.text()
+        process.stdout.write(process.env.EVENTS)
+        process.exitCode = Number(process.env.EXIT || 0)
+      `)
+      const run = (events: string, exit = 0) => runLectic(backendContext(), {
+        ...ws, command: [process.execPath, fixture],
+        env: { ...ws.env, EVENTS: events, EXIT: String(exit) },
+      })
+      expect(await run(valid)).toEqual({ status: "completed", summary: "Done." })
+      for (const events of [
+        stream(start), valid.trimEnd(), stream(start, end, end),
+        stream({ ...start, version: 2 }, end), "not JSON\n" + valid,
+        stream(start, { ...end, status: "error" }),
+      ]) await expect(run(events)).rejects.toMatchObject({ kind: "record" })
+      await expect(run(valid, 2)).rejects.toMatchObject({ kind: "exit" })
     } finally { await ws.cleanup() }
   }, 15_000)

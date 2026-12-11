@@ -505,6 +505,15 @@ function setToolCallResultsEnv(
   env["TOOL_CALL_RESULTS"] = json
 }
 
+export type ToolLifecycleEvent =
+  | { type: "tool_start"; id: string; name: string }
+  | { type: "tool_end"; id: string; status: "ok"; duration_ms: number }
+  | {
+    type: "tool_end"; id: string; status: ToolCallErrorKind; duration_ms: number
+  }
+
+type ToolObserver = (event: ToolLifecycleEvent) => Promise<void>
+
 export async function resolveToolCalls(
   entries: ToolCallEntry[],
   registry: ToolRegistry,
@@ -513,6 +522,7 @@ export async function resolveToolCalls(
     lectic?: Lectic
     usage?: BackendUsage
     runner?: HookExecutionTracker
+    onTool?: ToolObserver
   }
 ): Promise<ToolCall[]> {
   const limitMsg =
@@ -547,6 +557,11 @@ export async function resolveToolCalls(
     let isError = true
     let callResults = ToolCallResults("")
     let callError: { type: ToolCallErrorKind, message: string } | undefined
+
+    // Provider call IDs need not be unique across passes.
+    const eventId = opt?.onTool ? Bun.randomUUIDv7() : undefined
+    const started = performance.now()
+    if (eventId) await opt?.onTool?.({ type: "tool_start", id: eventId, name })
 
     try {
       if (!isObjectRecord(rawArgs)) {
@@ -618,8 +633,15 @@ export async function resolveToolCalls(
       }
 
       const shouldEmitPost = opt?.runner?.shouldEmitToolUsePost(callId) ?? true
-      if (shouldEmitPost) {
-        runHooksNoInline(hooks, "tool_use_post", postEnv, undefined, opt?.runner)
+      try {
+        if (shouldEmitPost) {
+          runHooksNoInline(hooks, "tool_use_post", postEnv, undefined, opt?.runner)
+        }
+      } finally {
+        if (eventId) await opt?.onTool?.({
+          type: "tool_end", id: eventId, status: callError?.type ?? "ok",
+          duration_ms: Math.round(performance.now() - started),
+        })
       }
     }
 
@@ -649,9 +671,15 @@ export type AssistantPassInfo = {
   usage: BackendUsage | undefined
 }
 
+export type PrivateBlockKind =
+  "tool-call" | "thought-block" | "inline-attachment" | "comment"
+
 export type BackendEvaluateOptions = {
   onAssistantPassText?: (text: string, info: AssistantPassInfo) => void
   onAssistantTextDelta?: (text: string) => void | Promise<void>
+  onTool?: ToolObserver
+  onRunError?: (error: Error) => void
+  onPrivateBlock?: (offset: number, length: number, kind: PrivateBlockKind) => void
   hookRunner?: HookExecutionTracker
 }
 
@@ -770,17 +798,17 @@ export abstract class Backend<TMessage, TFinal> {
       transcriptPreface,
       onAssistantPassText: opt?.onAssistantPassText,
       onAssistantTextDelta: opt?.onAssistantTextDelta,
+      onTool: opt?.onTool,
+      onRunError: opt?.onRunError,
+      onPrivateBlock: opt?.onPrivateBlock,
       hookRunner: opt?.hookRunner,
     })
   }
 
-  protected async *runConversationLoop(opt: {
+  protected async *runConversationLoop(opt: BackendEvaluateOptions & {
     messages: TMessage[]
     lectic: Lectic & HasModel
     transcriptPreface: InlineRecord[]
-    onAssistantPassText?: (text: string, info: AssistantPassInfo) => void
-    onAssistantTextDelta?: (text: string) => void | Promise<void>
-    hookRunner?: HookExecutionTracker
   }): AsyncGenerator<string> {
     const { messages, lectic } = opt
 
@@ -796,8 +824,10 @@ export abstract class Backend<TMessage, TFinal> {
     const foldBreak = 3
     let trailingBreaks = paragraphBreak
     let atLineStart = true
+    let offset = 0
 
     function trackOutput(text: string): string {
+      offset += text.length
       if (!text) return text
       atLineStart = text.endsWith("\n")
       let breaks = 0
@@ -820,8 +850,11 @@ export abstract class Backend<TMessage, TFinal> {
       if (missing > 0) yield trackOutput("\n".repeat(missing))
     }
 
-    function* writeBlock(text: string, before = foldBreak): Generator<string> {
+    function* writeBlock(
+      text: string, before = foldBreak, kind?: PrivateBlockKind,
+    ): Generator<string> {
       yield* separate(before)
+      if (kind) opt.onPrivateBlock?.(offset, text.length, kind)
       yield trackOutput(text)
       yield* separate(paragraphBreak)
     }
@@ -829,7 +862,8 @@ export abstract class Backend<TMessage, TFinal> {
     function* writeInlineRecords(records: InlineRecord[]): Generator<string> {
       for (const record of records) {
         const before = record.kind === "attachment" ? foldBreak : paragraphBreak
-        yield* writeBlock(serializeInlineRecord(record), before)
+        yield* writeBlock(serializeInlineRecord(record), before,
+          record.kind === "comment" ? "comment" : "inline-attachment")
       }
     }
 
@@ -845,7 +879,7 @@ export abstract class Backend<TMessage, TFinal> {
           assistant += chunk.text
           await opt.onAssistantTextDelta?.(chunk.text)
         } else {
-          yield* writeBlock(serializeThoughtBlock(chunk.block))
+          yield* writeBlock(serializeThoughtBlock(chunk.block), foldBreak, "thought-block")
         }
       }
 
@@ -896,6 +930,7 @@ export abstract class Backend<TMessage, TFinal> {
       loopCount++
 
       if (loopCount > maxToolUse + 2) {
+        opt.onRunError?.(new Error("Runaway tool use!"))
         yield* writeBlock("<error>Runaway tool use!</error>", paragraphBreak)
         return
       }
@@ -915,11 +950,12 @@ export abstract class Backend<TMessage, TFinal> {
         lectic,
         usage,
         runner: opt.hookRunner,
+        onTool: opt.onTool,
       })
 
       for (const call of realized) {
         const theTool = call.name in registry ? registry[call.name] : null
-        yield* writeBlock(serializeCall(theTool, call))
+        yield* writeBlock(serializeCall(theTool, call), foldBreak, "tool-call")
       }
 
       await this.appendToolResults({

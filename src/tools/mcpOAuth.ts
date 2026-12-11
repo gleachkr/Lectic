@@ -84,7 +84,7 @@ export class FilePersistedOAuthClientProvider
         this.loadState()
 
         this._onRedirect = onRedirect ?? ((url) => {
-            console.log(
+            console.error(
                 "Opening browser for authorization: " +
                 url.toString(),
             )

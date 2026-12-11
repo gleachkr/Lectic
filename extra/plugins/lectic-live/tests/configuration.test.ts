@@ -22,7 +22,7 @@ test("failed generation keeps raw diagnostics in opt-in history only",
       }).then(() => { throw new Error("expected failure") },
         (failure: unknown) => failure)
       expect(describeBackendFailure(error))
-        .toBe("backend generation process exited with code 17")
+        .toBe("backend process exited with code 17")
       const [run] = await readdir(historyDir)
       const saved = await readFile(join(historyDir, run, "error.txt"), "utf8")
       expect(saved).toContain(secret)
