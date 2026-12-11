@@ -4741,6 +4741,11 @@ guide for details.
     view used when replaying one interlocutor’s prior assistant turn to
     another.
   - `none`: print nothing
+  - `jsonl`: stream [structured run events](#jsonl-run-events)
+
+- `--jsonl-transcript` Include full updated conversation Markdown in the
+  successful JSONL result. Requires `--format jsonl`. May include
+  private tool output and history.
 
 - `--no-macros` Skip all user-message macro evaluation, including
   built-in directives such as `:cmd`, `:fetch`, `:env`, `:merge_yaml`,
@@ -4754,6 +4759,47 @@ guide for details.
 - `-l`, `--log <PATH>` Write detailed debug logs to the given file.
 
 - `-h`, `--help` Show help for all flags and options.
+
+## JSONL run events
+
+`lectic -f conversation.lec --format jsonl` emits one UTF-8 JSON object
+per line on stdout, framed by LF. Diagnostics outside the protocol go to
+stderr. This is an output mode for a single generation, not a
+conversation format. `--inplace` still writes Markdown.
+
+- `run_start`: The first record. `version` is currently `1`; `run_id` is
+  a string.
+- `text_delta`: `text` is tentative display text from any assistant
+  pass, not necessarily part of the final answer.
+- `tool_start`: The local tool with `name` is being attempted, including
+  any permission checks. `id` is unique within the stream.
+- `tool_end`: `id` matches the start. Includes `duration_ms` and a
+  `status` of `ok`, `blocked`, `invalid_args`, `limit_exceeded`,
+  `unknown_tool`, or `error`. Parallel calls can interleave. `ok` means
+  the tool returned normally, not that e.g. its subprocess exit code was
+  zero.
+- `run_end`: The last record. `status` is `ok`, `error`, or
+  `interrupted`. When available, `usage` reports cumulative `input`,
+  `cached`, `output`, and `total` tokens across this run’s assistant
+  passes.
+
+A successful `run_end` carries `message`, the newly generated assistant
+message in the same syntax-tree shape as `lectic parse` (`role`, `name`,
+`content`). It represents the entire new block, not just the last model
+pass. Generated tool results, thoughts, and inline hook or attachment
+payloads are replaced with markers in `message`. This is **not** a
+secrecy boundary: visible assistant prose and error messages can contain
+private information. If requested, `transcript` carries the full,
+unredacted Markdown document, including the input, as it would be
+written by `--inplace`. A failed or interrupted `run_end` carries
+`error` instead of `message`.
+
+Read stdout as the run progresses. Accept a result only after a complete
+`run_end` with `status: "ok"` **and** a zero exit code. A killed process
+or broken pipe may leave no terminal record, and an interrupted run can
+leave tool starts unmatched. Unknown event types and extra fields can be
+ignored within a known version. A failure does not imply that tool side
+effects or an in-place write earlier in the run were undone.
 
 ## Constraints
 

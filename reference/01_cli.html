@@ -81,7 +81,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-7897a982fb2bf72e5ce8d0c39ca7a929.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-062162996dd106a7065e301ada5132b1.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "sidebar",
   "copy-button": false,
@@ -405,6 +405,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#custom-subcommands" id="toc-custom-subcommands" class="nav-link" data-scroll-target="#custom-subcommands">Custom Subcommands</a></li>
   <li><a href="#bash-completion" id="toc-bash-completion" class="nav-link" data-scroll-target="#bash-completion">Bash completion</a></li>
   <li><a href="#flags-and-options" id="toc-flags-and-options" class="nav-link" data-scroll-target="#flags-and-options">Flags and options</a></li>
+  <li><a href="#jsonl-run-events" id="toc-jsonl-run-events" class="nav-link" data-scroll-target="#jsonl-run-events">JSONL run events</a></li>
   <li><a href="#constraints" id="toc-constraints" class="nav-link" data-scroll-target="#constraints">Constraints</a></li>
   <li><a href="#common-examples" id="toc-common-examples" class="nav-link" data-scroll-target="#common-examples">Common examples</a></li>
   </ul></li>
@@ -479,11 +480,26 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><code>raw</code>: print only the new assistant message content</li>
 <li><code>clean</code>: stream only assistant text, stripping tool calls, thought blocks, and inline attachments. This is similar to the prose-only view used when replaying one interlocutor’s prior assistant turn to another.</li>
 <li><code>none</code>: print nothing</li>
+<li><code>jsonl</code>: stream <a href="#jsonl-run-events">structured run events</a></li>
 </ul></li>
+<li><p><code>--jsonl-transcript</code> Include full updated conversation Markdown in the successful JSONL result. Requires <code>--format jsonl</code>. May include private tool output and history.</p></li>
 <li><p><code>--no-macros</code> Skip all user-message macro evaluation, including built-in directives such as <code>:cmd</code>, <code>:fetch</code>, <code>:env</code>, <code>:merge_yaml</code>, <code>:ask</code>, and <code>:reset</code>. Directive syntax stays literal in both prior messages and new input. Configured tools, hooks, executable configuration sources, and ordinary Markdown attachment loading are unaffected. This is not a sandbox. The flag applies to this generation only; it is not saved in the file. <code>lectic live</code> always supplies it for delegated backend runs.</p></li>
 <li><p><code>-l</code>, <code>--log &lt;PATH&gt;</code> Write detailed debug logs to the given file.</p></li>
 <li><p><code>-h</code>, <code>--help</code> Show help for all flags and options.</p></li>
 </ul>
+</section>
+<section id="jsonl-run-events" class="level2">
+<h2 class="anchored" data-anchor-id="jsonl-run-events">JSONL run events</h2>
+<p><code>lectic -f conversation.lec --format jsonl</code> emits one UTF-8 JSON object per line on stdout, framed by LF. Diagnostics outside the protocol go to stderr. This is an output mode for a single generation, not a conversation format. <code>--inplace</code> still writes Markdown.</p>
+<ul>
+<li><code>run_start</code>: The first record. <code>version</code> is currently <code>1</code>; <code>run_id</code> is a string.</li>
+<li><code>text_delta</code>: <code>text</code> is tentative display text from any assistant pass, not necessarily part of the final answer.</li>
+<li><code>tool_start</code>: The local tool with <code>name</code> is being attempted, including any permission checks. <code>id</code> is unique within the stream.</li>
+<li><code>tool_end</code>: <code>id</code> matches the start. Includes <code>duration_ms</code> and a <code>status</code> of <code>ok</code>, <code>blocked</code>, <code>invalid_args</code>, <code>limit_exceeded</code>, <code>unknown_tool</code>, or <code>error</code>. Parallel calls can interleave. <code>ok</code> means the tool returned normally, not that e.g.&nbsp;its subprocess exit code was zero.</li>
+<li><code>run_end</code>: The last record. <code>status</code> is <code>ok</code>, <code>error</code>, or <code>interrupted</code>. When available, <code>usage</code> reports cumulative <code>input</code>, <code>cached</code>, <code>output</code>, and <code>total</code> tokens across this run’s assistant passes.</li>
+</ul>
+<p>A successful <code>run_end</code> carries <code>message</code>, the newly generated assistant message in the same syntax-tree shape as <code>lectic parse</code> (<code>role</code>, <code>name</code>, <code>content</code>). It represents the entire new block, not just the last model pass. Generated tool results, thoughts, and inline hook or attachment payloads are replaced with markers in <code>message</code>. This is <strong>not</strong> a secrecy boundary: visible assistant prose and error messages can contain private information. If requested, <code>transcript</code> carries the full, unredacted Markdown document, including the input, as it would be written by <code>--inplace</code>. A failed or interrupted <code>run_end</code> carries <code>error</code> instead of <code>message</code>.</p>
+<p>Read stdout as the run progresses. Accept a result only after a complete <code>run_end</code> with <code>status: "ok"</code> <strong>and</strong> a zero exit code. A killed process or broken pipe may leave no terminal record, and an interrupted run can leave tool starts unmatched. Unknown event types and extra fields can be ignored within a known version. A failure does not imply that tool side effects or an in-place write earlier in the run were undone.</p>
 </section>
 <section id="constraints" class="level2">
 <h2 class="anchored" data-anchor-id="constraints">Constraints</h2>
