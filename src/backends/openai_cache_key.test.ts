@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
+import { ChatCompletionsBackend } from "./chat-completions"
 import { OpenAIBackend } from "./openai"
-import { OpenAIResponsesBackend } from "./openai-responses"
 import { LLMProvider } from "../types/provider"
 
 type FakeChatStream = AsyncIterable<never> & {
@@ -11,11 +11,12 @@ type FakeResponsesStream = AsyncIterable<never> & {
   finalResponse(): Promise<unknown>
 }
 
-class TestOpenAIBackend extends OpenAIBackend {
+class TestChatCompletionsBackend extends ChatCompletionsBackend {
   constructor(private readonly fakeClientValue: unknown) {
     super({
-      apiKeyEnv: "OPENAI_API_KEY",
-      provider: LLMProvider.OpenAI,
+      apiKeyEnv: "OPENROUTER_API_KEY",
+      provider: LLMProvider.OpenRouter,
+      url: "https://test.invalid",
       defaultModel: "gpt-5",
     })
   }
@@ -32,11 +33,11 @@ class TestOpenAIBackend extends OpenAIBackend {
   }
 }
 
-class TestOpenAIResponsesBackend extends OpenAIResponsesBackend {
+class TestOpenAIBackend extends OpenAIBackend {
   constructor(private readonly fakeClientValue: unknown) {
     super({
       apiKeyEnv: "OPENAI_API_KEY",
-      provider: LLMProvider.OpenAIResponses,
+      provider: LLMProvider.OpenAI,
       defaultModel: "gpt-5",
     })
   }
@@ -101,11 +102,11 @@ function emptyResponsesStream(): FakeResponsesStream {
   }
 }
 
-describe("OpenAI prompt_cache_key", () => {
-  test("passes top-level id to chat completions requests", async () => {
+describe("OpenAI and OpenRouter prompt_cache_key", () => {
+  test("passes top-level id to OpenRouter requests", async () => {
     let seen: Record<string, unknown> | undefined
 
-    const backend = new TestOpenAIBackend({
+    const backend = new TestChatCompletionsBackend({
       chat: {
         completions: {
           stream(args: Record<string, unknown>) {
@@ -124,7 +125,7 @@ describe("OpenAI prompt_cache_key", () => {
   test("passes top-level id to responses requests", async () => {
     let seen: Record<string, unknown> | undefined
 
-    const backend = new TestOpenAIResponsesBackend({
+    const backend = new TestOpenAIBackend({
       responses: {
         stream(args: Record<string, unknown>) {
           seen = args
@@ -141,7 +142,7 @@ describe("OpenAI prompt_cache_key", () => {
   test("leaves prompt_cache_key undefined when config id is absent", async () => {
     let seen: Record<string, unknown> | undefined
 
-    const backend = new TestOpenAIBackend({
+    const backend = new TestChatCompletionsBackend({
       chat: {
         completions: {
           stream(args: Record<string, unknown>) {
@@ -158,12 +159,12 @@ describe("OpenAI prompt_cache_key", () => {
   })
 })
 
-describe("OpenAI reasoning effort", () => {
+describe("OpenAI and OpenRouter reasoning effort", () => {
   test.each(["xhigh", "max"] as const)(
-    "passes %s to chat completions requests",
+    "passes %s to OpenRouter requests",
     async (effort) => {
       let seen: Record<string, unknown> | undefined
-      const backend = new TestOpenAIBackend({
+      const backend = new TestChatCompletionsBackend({
         chat: {
           completions: {
             stream(args: Record<string, unknown>) {
@@ -184,7 +185,7 @@ describe("OpenAI reasoning effort", () => {
     "passes %s to Responses requests",
     async (effort) => {
       let seen: Record<string, unknown> | undefined
-      const backend = new TestOpenAIResponsesBackend({
+      const backend = new TestOpenAIBackend({
         responses: {
           stream(args: Record<string, unknown>) {
             seen = args
@@ -204,7 +205,7 @@ describe("OpenAI Responses native tools", () => {
   test("uses the current OpenAI web search tool type", async () => {
     let seen: Record<string, unknown> | undefined
 
-    const backend = new TestOpenAIResponsesBackend({
+    const backend = new TestOpenAIBackend({
       responses: {
         stream(args: Record<string, unknown>) {
           seen = args

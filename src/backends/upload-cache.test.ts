@@ -7,11 +7,11 @@ import { PDFDocument } from "pdf-lib"
 import { parseLectic } from "../parsing/parse"
 import { LLMProvider } from "../types/provider"
 import { AnthropicBackend } from "./anthropic"
-import { OpenAIBackend } from "./openai"
+import { ChatCompletionsBackend } from "./chat-completions"
 import { GeminiBackend } from "./gemini"
 import { GeminiClient } from "./gemini-media"
 import { cacheUpload, cachedUpload, requiredExpiry } from "./upload-cache"
-import { OpenAIResponsesBackend } from "./openai-responses"
+import { OpenAIBackend } from "./openai"
 
 const prior = process.env["LECTIC_CACHE"]
 let root: string
@@ -29,7 +29,7 @@ const video = "[Video](data:video/mp4;base64,AAAAFGZ0eXBpc29t)"
 const key = "secret-test-key"
 
 async function run(
-  backend: OpenAIResponsesBackend | OpenAIBackend | GeminiBackend | AnthropicBackend,
+  backend: OpenAIBackend | ChatCompletionsBackend | GeminiBackend | AnthropicBackend,
   body = video, options = "",
 ) {
   const doc = await parseLectic(`---
@@ -103,14 +103,15 @@ function openai({ allowUploads = true, expirySeconds = 0 } = {}) {
         .join(""), { headers: { "content-type": "text/event-stream" } })
     },
   })
-  const backend = (apiKeyValue = key) => new OpenAIResponsesBackend({
-    provider: LLMProvider.OpenAIResponses, defaultModel: "gpt-6.3-astra",
+  const backend = (apiKeyValue = key) => new OpenAIBackend({
+    provider: LLMProvider.OpenAI, defaultModel: "gpt-6.3-astra",
     url: server.url.href, apiKeyEnv: "OPENAI_API_KEY", apiKeyValue,
   })
-  const chat = (provider = LLMProvider.OpenAI) => new OpenAIBackend({
-    provider, defaultModel: "gpt-5.4", url: server.url.href,
-    apiKeyEnv: "OPENAI_API_KEY", apiKeyValue: key,
-  })
+  const chat = (provider: LLMProvider.OpenRouter | LLMProvider.Ollama) =>
+    new ChatCompletionsBackend({
+      provider, defaultModel: "test-model", url: server.url.href,
+      apiKeyEnv: "TEST_API_KEY", apiKeyValue: key,
+    })
   return { backend, chat, purposes, uploads, checks, deletes, files, inputs,
     [Symbol.dispose]() { void server.stop(true) } }
 }
@@ -285,18 +286,17 @@ test("Responses uses IDs for large files, inline below 1 MiB or opted out", asyn
   expect(api.uploads).toHaveLength(4)
 })
 
-test("OpenAI Chat and Responses share PDF IDs but not with other routes", async () => {
+test("Only OpenAI reuses PDF IDs; OpenRouter and Ollama inline PDFs", async () => {
   using api = openai()
   const pdf = attachment("pdf")
-  await run(api.chat(), pdf)
+  await run(api.backend(), pdf)
   await run(api.backend(), pdf, "model: gpt-5.4")
   await run(api.chat(LLMProvider.OpenRouter), pdf)
+  await run(api.chat(LLMProvider.Ollama), pdf)
   await run(api.backend(), pdf, "upload_cache: false")
   expect(api.uploads).toEqual([3600])
   expect(api.checks).toEqual(["file-1"])
-  expect(JSON.parse(api.inputs[0]).messages[1].content[1]).toEqual({
-    type: "file", file: { file_id: "file-1" },
-  })
+  expect(api.inputs[0]).toContain('"file_id":"file-1"')
   expect(api.inputs[1]).toContain('"file_id":"file-1"')
   expect(api.inputs.slice(2).every(s => s.includes('"file_data"'))).toBeTrue()
 })

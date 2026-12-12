@@ -1,6 +1,6 @@
 import { DEFAULT_MODELS } from "./defaults"
 import OpenAI from "openai"
-import { OpenAIResponsesBackend } from "./openai-responses"
+import { OpenAIBackend } from "./openai"
 import { CodexAuth } from "../auth/codex"
 import { LLMProvider } from "../types/provider"
 import { isObjectRecord } from "../types/guards"
@@ -41,7 +41,7 @@ function getCodexAccountId(accessToken: string): string | null {
   }
 }
 
-export class CodexBackend extends OpenAIResponsesBackend {
+export class CodexBackend extends OpenAIBackend {
   account?: string
   private auth: CodexAuth
   private _client?: OpenAI

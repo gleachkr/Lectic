@@ -70,7 +70,7 @@ export ANTHROPIC_API_KEY="your-api-key-here"
 ```
 
 Lectic chooses a default provider by checking for keys in this order:
-Anthropic → Gemini → OpenAI (Chat Completions) → OpenRouter. You only
+Anthropic → Gemini → OpenAI (Responses API) → OpenRouter. You only
 need one.
 
 ::: {.callout-note}

@@ -1,8 +1,7 @@
 export enum LLMProvider {
     Anthropic = "anthropic",
     AnthropicBedrock = "anthropic/bedrock",
-    OpenAI = "openai/chat",
-    OpenAIResponses = "openai",
+    OpenAI = "openai",
     Ollama = "ollama",
     Codex = "codex",
     Gemini = "gemini",
@@ -24,7 +23,6 @@ export function isLLMProvider(raw : unknown) : raw is LLMProvider {
         raw === LLMProvider.OpenAI ||
         raw === LLMProvider.Ollama ||
         raw === LLMProvider.OpenRouter ||
-        raw === LLMProvider.OpenAIResponses ||
         raw === LLMProvider.Codex ||
         raw === LLMProvider.Gemini
 }

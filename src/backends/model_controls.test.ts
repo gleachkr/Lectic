@@ -1,19 +1,20 @@
 import { describe, expect, test } from "bun:test"
+import { ChatCompletionsBackend } from "./chat-completions"
 import { OpenAIBackend } from "./openai"
-import { OpenAIResponsesBackend } from "./openai-responses"
 import { AnthropicBackend } from "./anthropic"
 import { GeminiBackend } from "./gemini"
 import { LLMProvider } from "../types/provider"
 import type { ServiceTier } from "../types/serviceTier"
 import type { Verbosity } from "../types/verbosity"
 
-class TestChatBackend extends OpenAIBackend {
+class TestChatBackend extends ChatCompletionsBackend {
   constructor(
     private readonly fakeClientValue: unknown,
-    provider: LLMProvider,
+    provider: LLMProvider.OpenRouter | LLMProvider.Ollama,
   ) {
     super({
       apiKeyEnv: "TEST_API_KEY",
+      url: "https://test.invalid",
       provider,
       defaultModel: "test-model",
     })
@@ -28,10 +29,10 @@ class TestChatBackend extends OpenAIBackend {
   }
 }
 
-class TestResponsesBackend extends OpenAIResponsesBackend {
+class TestResponsesBackend extends OpenAIBackend {
   constructor(
     private readonly fakeClientValue: unknown,
-    provider = LLMProvider.OpenAIResponses,
+    provider = LLMProvider.OpenAI,
   ) {
     super({
       apiKeyEnv: "TEST_API_KEY",
@@ -168,11 +169,11 @@ function captureGemini() {
 }
 
 describe("OpenAI model controls", () => {
-  test("maps Chat Completions model controls", async () => {
+  test("maps standard service tier for OpenRouter", async () => {
     const capture = captureChat()
     const backend = new TestChatBackend(
       capture.client,
-      LLMProvider.OpenAI,
+      LLMProvider.OpenRouter,
     )
 
     await backend.createForTest(makeLectic({

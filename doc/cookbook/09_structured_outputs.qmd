@@ -87,7 +87,7 @@ Provider docs:
 
 Lectic handles provider conformance for you:
 
-- OpenAI providers (`openai`, `openai/chat`): Lectic rewrites schemas for
+- OpenAI (`openai`): Lectic rewrites schemas for
   strict mode compatibility.
 - Anthropic providers (`anthropic`, `anthropic/bedrock`): Lectic also
   transforms schemas for Anthropic's structured-output subset.

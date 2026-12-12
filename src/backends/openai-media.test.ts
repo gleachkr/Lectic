@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import OpenAI from "openai"
 import { astraMediaPart } from "./openai-media"
-import { OpenAIResponsesBackend } from "./openai-responses"
+import { OpenAIBackend } from "./openai"
 import { parseLectic } from "../parsing/parse"
 import { type Lectic } from "../types/lectic"
 import { MessageAttachmentPart } from "../types/attachment"
@@ -17,7 +17,7 @@ const videoRef = {
 } as const
 
 function fixture(
-  { provider = LLMProvider.OpenAIResponses, followUp = false, fail = false,
+  { provider = LLMProvider.OpenAI, followUp = false, fail = false,
     deadlineExpired = false } = {},
 ) {
   const requests: OpenAI.Responses.ResponseCreateParams[] = []
@@ -72,7 +72,7 @@ function fixture(
         { headers: { "content-type": "text/event-stream" } })
     },
   })
-  const backend = new class extends OpenAIResponsesBackend {
+  const backend = new class extends OpenAIBackend {
     override get client() { return mock }
   }({ apiKeyEnv: "OPENAI_API_KEY", provider, defaultModel: "gpt-6.3-astra" })
   return { backend, requests, uploads, deleted, readCall, timingItems, toolCall }
@@ -90,7 +90,7 @@ ${body}
 `, [])
 }
 
-async function run(backend: OpenAIResponsesBackend, doc: Lectic) {
+async function run(backend: OpenAIBackend, doc: Lectic) {
   for await (const _chunk of backend.evaluate(doc)) { /* drain */ }
 }
 
@@ -165,7 +165,7 @@ describe("GPT-6.3 Astra on OpenAI Responses", () => {
   })
 
   test.each([
-    [LLMProvider.OpenAIResponses, "gpt-6.2-astra"],
+    [LLMProvider.OpenAI, "gpt-6.2-astra"],
     [LLMProvider.Codex, "gpt-6.3-astra"],
   ] as const)("rejects persistent mode before requests for %s / %s",
     async (provider, model) => {
@@ -219,7 +219,7 @@ describe("GPT-6.3 Astra on OpenAI Responses", () => {
   })
 
   test.each([
-    [LLMProvider.OpenAIResponses, "gpt-6.2-astra"],
+    [LLMProvider.OpenAI, "gpt-6.2-astra"],
     [LLMProvider.Codex, "gpt-6.3-astra"],
   ] as const)("leaves existing media behavior unchanged for %s / %s",
     async (provider, model) => {

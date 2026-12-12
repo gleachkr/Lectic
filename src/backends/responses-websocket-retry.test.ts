@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test"
 import OpenAI from "openai"
 import { AssistantMessage, UserMessage } from "../types/message"
 import type { Message } from "../types/message"
-import { OpenAIResponsesBackend } from "./openai-responses"
+import { OpenAIBackend } from "./openai"
 import { LLMProvider } from "../types/provider"
 import type { BackendCompletion } from "../types/backend"
 
-class TestResponsesBackend extends OpenAIResponsesBackend {
+class TestResponsesBackend extends OpenAIBackend {
   constructor(
     private readonly fakeClientValue: unknown,
     provider: LLMProvider
@@ -151,7 +151,7 @@ async function expectInterrupted(
   expect(visibleText).toBe(expectedText)
 }
 
-describe.each([LLMProvider.Codex, LLMProvider.OpenAIResponses])(
+describe.each([LLMProvider.Codex, LLMProvider.OpenAI])(
   "Responses WebSocket stream retries (%s)",
   (provider) => {
     const closed = new Error(

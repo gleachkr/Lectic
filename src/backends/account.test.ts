@@ -6,7 +6,7 @@ import { CodexAuth } from "../auth/codex"
 import { AnthropicBackend } from "./anthropic"
 import { CodexBackend } from "./codex"
 import { GeminiBackend } from "./gemini"
-import { OpenAIResponsesBackend } from "./openai-responses"
+import { OpenAIBackend } from "./openai"
 import { getBackend } from "./util"
 import { LLMProvider } from "../types/provider"
 
@@ -32,7 +32,7 @@ describe("interlocutor account handling", () => {
     const openai = getBackend({
       name: "OpenAI",
       prompt: "p",
-      provider: LLMProvider.OpenAIResponses,
+      provider: LLMProvider.OpenAI,
       account: "openai-key",
     } as any)
 
@@ -50,8 +50,8 @@ describe("interlocutor account handling", () => {
       account: "gemini-key",
     } as any)
 
-    expect(openai).toBeInstanceOf(OpenAIResponsesBackend)
-    expect((openai as OpenAIResponsesBackend).apiKeyValue).toBe("openai-key")
+    expect(openai).toBeInstanceOf(OpenAIBackend)
+    expect((openai as OpenAIBackend).apiKeyValue).toBe("openai-key")
 
     expect(anthropic).toBeInstanceOf(AnthropicBackend)
     expect((anthropic as AnthropicBackend).apiKeyValue).toBe("anthropic-key")

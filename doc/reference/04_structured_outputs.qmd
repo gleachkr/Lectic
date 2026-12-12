@@ -134,7 +134,7 @@ Provider docs for schema support and limitations:
 - OpenAI: <https://developers.openai.com/api/docs/guides/structured-outputs#supported-schemas>
 - Anthropic: <https://platform.claude.com/docs/en/build-with-claude/structured-outputs>
 
-### OpenAI providers (`openai`, `openai/chat`)
+### OpenAI (`openai`)
 
 OpenAI strict mode has extra constraints. Lectic adapts your schema
 automatically for compatibility:

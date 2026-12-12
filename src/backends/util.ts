@@ -2,34 +2,28 @@ import { DEFAULT_MODELS } from "./defaults"
 import { getDefaultProvider, LLMProvider } from "../types/provider"
 import type { Backend } from "../types/backend"
 import { AnthropicBackend, AnthropicBedrockBackend } from "./anthropic"
+import { ChatCompletionsBackend } from "./chat-completions"
 import { OpenAIBackend } from "./openai"
-import { OpenAIResponsesBackend } from "./openai-responses"
 import { CodexBackend } from "./codex"
 import { GeminiBackend } from "./gemini"
 import type { Interlocutor } from "../types/interlocutor"
 
 export function getBackend(interlocutor: Interlocutor): Backend<unknown, unknown> {
     switch (interlocutor.provider || getDefaultProvider()) {
-        case LLMProvider.OpenAI:  return new OpenAIBackend({
-            defaultModel: DEFAULT_MODELS[LLMProvider.OpenAI],
-            apiKeyEnv: 'OPENAI_API_KEY',
-            apiKeyValue: interlocutor.account,
-            provider: LLMProvider.OpenAI,
-        })
-        case LLMProvider.OpenRouter:  return new OpenAIBackend({
+        case LLMProvider.OpenRouter:  return new ChatCompletionsBackend({
             defaultModel: DEFAULT_MODELS[LLMProvider.OpenRouter],
             apiKeyEnv: 'OPENROUTER_API_KEY',
             apiKeyValue: interlocutor.account,
             provider: LLMProvider.OpenRouter,
             url: 'https://openrouter.ai/api/v1'
         })
-        case LLMProvider.OpenAIResponses: return new OpenAIResponsesBackend({
-            defaultModel: DEFAULT_MODELS[LLMProvider.OpenAIResponses],
+        case LLMProvider.OpenAI: return new OpenAIBackend({
+            defaultModel: DEFAULT_MODELS[LLMProvider.OpenAI],
             apiKeyEnv: 'OPENAI_API_KEY',
             apiKeyValue: interlocutor.account,
-            provider: LLMProvider.OpenAIResponses,
+            provider: LLMProvider.OpenAI,
         })
-        case LLMProvider.Ollama: return new OpenAIBackend({
+        case LLMProvider.Ollama: return new ChatCompletionsBackend({
             defaultModel: DEFAULT_MODELS[LLMProvider.Ollama],
             apiKeyEnv: 'NO_API_KEY',
             provider: LLMProvider.Ollama,

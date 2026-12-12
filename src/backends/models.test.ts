@@ -1,8 +1,8 @@
 import { describe, test, expect } from "bun:test"
 import { AnthropicBackend, AnthropicBedrockBackend } from "./anthropic"
 import { GeminiBackend } from "./gemini"
+import { ChatCompletionsBackend } from "./chat-completions"
 import { OpenAIBackend } from "./openai"
-import { OpenAIResponsesBackend } from "./openai-responses"
 import { LLMProvider } from "../types/provider"
 import { getBackend } from "./util"
 
@@ -17,9 +17,10 @@ function asyncIterableFrom<T>(items: T[]) {
 test.each([
   { provider: LLMProvider.Anthropic, model: "claude-sonnet-5-5" },
   { provider: LLMProvider.AnthropicBedrock, model: "us.anthropic.claude-sonnet-5-5" },
-  { provider: LLMProvider.OpenAIResponses, model: "gpt-6.2-sol" },
+  { provider: LLMProvider.OpenAI, model: "gpt-6.2-sol" },
   { provider: LLMProvider.Codex, model: "gpt-6.2-sol" },
-  { provider: LLMProvider.OpenAI, model: "gpt-5.4" },
+  { provider: LLMProvider.OpenRouter, model: "google/gemini-flash-latest" },
+  { provider: LLMProvider.Ollama, model: "llama3.2" },
 ])("$provider defaults to $model", ({ provider, model }) => {
   const backend = getBackend({ provider, name: "Assistant", prompt: "Hi" })
   expect(backend.defaultModel).toBe(model)
@@ -68,12 +69,11 @@ describe("backend model listing", () => {
     }
   })
 
-  test("OpenAI Chat backend uses async iterable page", async () => {
-    const backend = new OpenAIBackend({
-      apiKeyEnv: "OPENAI_API_KEY",
-      provider: LLMProvider.OpenAI,
-      defaultModel: "gpt-4o-mini"
+  test("OpenRouter backend uses async iterable page", async () => {
+    const backend = getBackend({
+      name: "Assistant", prompt: "Hi", provider: LLMProvider.OpenRouter,
     })
+    expect(backend).toBeInstanceOf(ChatCompletionsBackend)
     const fakeClient = {
       models: {
         list: async () => asyncIterableFrom([ { id: "gpt-4o-mini" }, { id: "gpt-4o" } ])
@@ -90,9 +90,9 @@ describe("backend model listing", () => {
   })
 
   test("OpenAI Responses backend uses async iterable page", async () => {
-    const backend = new OpenAIResponsesBackend({
+    const backend = new OpenAIBackend({
       apiKeyEnv: "OPENAI_API_KEY",
-      provider: LLMProvider.OpenAIResponses,
+      provider: LLMProvider.OpenAI,
       defaultModel: "gpt-4o-mini"
     })
     const fakeClient = {

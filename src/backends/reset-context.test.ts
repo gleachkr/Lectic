@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test"
 
 import { AnthropicBackend } from "./anthropic"
 import { GeminiBackend } from "./gemini"
-import { OpenAIResponsesBackend } from "./openai-responses"
 import { OpenAIBackend } from "./openai"
+import { ChatCompletionsBackend } from "./chat-completions"
 import { serializeInlineAttachment } from "../types/inlineAttachment"
 import type { Lectic } from "../types/lectic"
 import { AssistantMessage, type Message } from "../types/message"
@@ -51,17 +51,18 @@ const providers: Array<{ name: string; backend: ReplayBackend }> = [
     backend: new AnthropicBackend("test-key") as unknown as ReplayBackend,
   },
   {
-    name: "OpenAI Chat",
-    backend: new OpenAIBackend({
-      provider: LLMProvider.OpenAI,
+    name: "OpenRouter",
+    backend: new ChatCompletionsBackend({
+      provider: LLMProvider.OpenRouter,
+      url: "https://test.invalid",
       defaultModel: "test-model",
-      apiKeyEnv: "OPENAI_API_KEY",
+      apiKeyEnv: "OPENROUTER_API_KEY",
       apiKeyValue: "test-key",
     }) as unknown as ReplayBackend,
   },
   {
     name: "OpenAI Responses",
-    backend: new OpenAIResponsesBackend({
+    backend: new OpenAIBackend({
       provider: LLMProvider.OpenAI,
       defaultModel: "test-model",
       apiKeyEnv: "OPENAI_API_KEY",

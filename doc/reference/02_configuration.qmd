@@ -128,8 +128,7 @@ An interlocutor object defines a single LLM "personality" or configuration.
 
 - `provider`: The LLM provider to use. Supported values include
   `anthropic`, `anthropic/bedrock`, `codex`, `openai` (Responses API),
-  `openai/chat` (legacy Chat Completions), `gemini`, `ollama`, and
-  `openrouter`.
+  `gemini`, `ollama`, and `openrouter`.
 - `model`: The specific model to use. If omitted, Lectic uses the
   [provider default](../06_providers_and_models.qmd#default-models).
 - `account`: Optional credential selector. For API-key based providers,
@@ -173,7 +172,7 @@ An interlocutor object defines a single LLM "personality" or configuration.
   `thinking_effort` for Sonnet 5.5 and Gemini.
 - `verbosity`: Optional control for the length and level of detail in the
   final answer. One of `low`, `medium`, or `high`. This is sent as a native
-  request option by `openai`, `openai/chat`, and `codex`. It is forwarded
+  request option by `openai` and `codex`. It is forwarded
   to OpenRouter's OpenAI-compatible API, where support depends on the
   selected model and route. Anthropic, Anthropic/Bedrock, Gemini, and
   Ollama have no equivalent request control; Lectic reports an error
@@ -182,7 +181,7 @@ An interlocutor object defines a single LLM "personality" or configuration.
   `default`, `standard`, `flex`, or `priority`. The exact mapping depends
   on the provider; see [Service-tier mappings](#service-tier-mappings).
 - `upload_cache`: Optional boolean, default `true`. Reuse expiring uploads
-  for supported large attachments on OpenAI Responses, OpenAI Chat, direct
+  for supported large attachments on OpenAI Responses, direct
   Anthropic and the Gemini Developer API. Set to `false` to opt out. See
   [Upload caching](../context_management/01_external_content.qmd#upload-cache)
   for retention and privacy details.
@@ -196,7 +195,7 @@ on-demand tier. `default` explicitly selects the provider's default or
 standard routing, while `auto` lets the provider choose when it has a
 separate automatic mode.
 
-- `openai` and `openai/chat`: `auto` is unchanged; `default` and
+- `openai`: `auto` is unchanged; `default` and
   `standard` become `default`; `flex` and `priority` are unchanged.
 - `codex`: `auto` leaves the model default in place; `default` and
   `standard` become `default`; `flex` and `priority` are unchanged.
@@ -225,23 +224,12 @@ one it finds:
 
 1. ANTHROPIC_API_KEY → `anthropic`
 2. GEMINI_API_KEY → `gemini`
-3. OPENAI_API_KEY → `openai/chat`
+3. OPENAI_API_KEY → `openai` (Responses API)
 4. OPENROUTER_API_KEY → `openrouter`
-
-Note that `OPENAI_API_KEY` auto-selects `openai/chat` (the legacy Chat
-Completions API), **not** `openai` (the Responses API). If you want the
-Responses API, set `provider: openai` explicitly.
 
 AWS credentials for Bedrock are not considered for auto‑selection. If you
 want Anthropic via Bedrock, set `provider: anthropic/bedrock` explicitly
 and ensure your AWS environment is configured.
-
-OpenAI has two provider options:
-
-- `openai` uses the Responses API. You’ll want this for native tools
-  like search and code.
-- `openai/chat` uses the legacy Chat Completions API. You’ll need this
-  for certain audio workflows that still require chat‑style models.
 
 For a more detailed discussion of provider and model options, see
 [Providers and Models](../06_providers_and_models.qmd).

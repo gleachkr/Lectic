@@ -5,9 +5,7 @@ import { LLMProvider } from "../types/provider"
 export const DEFAULT_MODELS: Record<LLMProvider, string> = {
   [LLMProvider.Anthropic]: "claude-sonnet-5-5",
   [LLMProvider.AnthropicBedrock]: "us.anthropic.claude-sonnet-5-5",
-  // GPT-6.2 Sol requires Responses for tool calling. Keep Chat tool-capable.
-  [LLMProvider.OpenAI]: "gpt-5.4",
-  [LLMProvider.OpenAIResponses]: "gpt-6.2-sol",
+  [LLMProvider.OpenAI]: "gpt-6.2-sol",
   [LLMProvider.Codex]: "gpt-6.2-sol",
   [LLMProvider.OpenRouter]: "google/gemini-flash-latest",
   [LLMProvider.Ollama]: "llama3.2",

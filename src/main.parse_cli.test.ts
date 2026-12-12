@@ -17,11 +17,17 @@ async function runMain(
     env: Record<string, string> = {}
 ): Promise<CliResult> {
     const mainPath = resolve(import.meta.dir, 'main.ts')
+    // Auto-selection must never pick up the invoking user's provider keys.
+    const inherited = { ...process.env }
+    delete inherited['ANTHROPIC_API_KEY']
+    delete inherited['GEMINI_API_KEY']
+    delete inherited['OPENAI_API_KEY']
+    delete inherited['OPENROUTER_API_KEY']
     const proc = Bun.spawn({
         cmd: [process.execPath, mainPath, ...argv],
         cwd: process.cwd(),
         env: {
-            ...process.env,
+            ...inherited,
             LECTIC_CONFIG: "not-a-directory",
             ...env,
         },
@@ -52,12 +58,44 @@ async function waitForExists(path: string, timeoutMs = 1000): Promise<boolean> {
     return existsSync(path)
 }
 
-function writeOpenAIStreamChunk(
+function writeOpenAIResponse(
     res: ServerResponse,
-    chunk: object | '[DONE]'
+    text: string,
+    tool?: { name: string; argv: string[] }
 ): void {
-    const payload = typeof chunk === 'string' ? chunk : JSON.stringify(chunk)
-    res.write(`data: ${payload}\n\n`)
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    const emit = (event: object) => res.write(`data: ${JSON.stringify(event)}\n\n`)
+    const part = { type: 'output_text', text, annotations: [] }
+    const message = {
+        id: 'msg_1', type: 'message', role: 'assistant',
+        status: 'completed', content: [part],
+    }
+    emit({ type: 'response.created', response: { output: [] } })
+    emit({ type: 'response.output_item.added', output_index: 0,
+        item: { ...message, status: 'in_progress', content: [] } })
+    emit({ type: 'response.content_part.added', output_index: 0,
+        item_id: message.id, content_index: 0, part: { ...part, text: '' } })
+    emit({ type: 'response.output_text.delta', output_index: 0,
+        item_id: message.id, content_index: 0, delta: text })
+    emit({ type: 'response.output_item.done', output_index: 0, item: message })
+    const output: object[] = [message]
+    if (tool) {
+        const call = {
+            id: 'fc_1', type: 'function_call', call_id: 'a-call',
+            name: tool.name, status: 'completed',
+            arguments: JSON.stringify({ argv: tool.argv }),
+        }
+        output.push(call)
+        emit({ type: 'response.output_item.added', output_index: 1,
+            item: { ...call, status: 'in_progress', arguments: '' } })
+        emit({ type: 'response.output_item.done', output_index: 1, item: call })
+    }
+    emit({ type: 'response.completed', response: {
+        status: 'completed', output,
+        usage: { input_tokens: 2, input_tokens_details: { cached_tokens: 0 },
+            output_tokens: 1, total_tokens: 3 },
+    } })
+    res.end()
 }
 
 async function waitFor<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
@@ -159,6 +197,21 @@ describe('main generate CLI flags', () => {
         )
     })
 
+    it('rejects openai/chat instead of using the default provider', async () => {
+        const file = join(dir, 'removed-provider.lec')
+        writeFileSync(file, [
+            '---', 'interlocutor:', '  name: Assistant', '  prompt: hi',
+            '  provider: openai/chat', '---', '', 'Hello', '',
+        ].join('\n'))
+        const result = await runMain(['--format', 'jsonl', '-f', file], {
+            OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: 'http://127.0.0.1:1',
+        })
+        expect(result.exitCode).toBe(1)
+        expect(readEvents(result.stdout).at(-1)).toMatchObject({
+            status: 'error', error: expect.stringContaining('provider'),
+        })
+    })
+
     it('frames generation setup errors as JSONL', async () => {
         const result = await runMain(['--format', 'jsonl', '-f',
             join(dir, 'missing.lec')])
@@ -174,39 +227,31 @@ describe('main generate CLI flags', () => {
         async () => {
             const original = [
                 '---', 'interlocutor:', '  name: Assistant', '  prompt: hi',
-                '  provider: openai/chat', '  model: gpt-test', '  tools:',
+                '  tools:',
                 '    - name: echo_result',
                 '      exec: echo',
                 '---', '', 'PRIVATE INPUT', '',
             ].join('\n')
             const file = join(dir, 'jsonl.lec')
-            let pass = 0
             let openFence = false
             const final = '```result\nAn answer with 雪 and \u2028.\n```'
-            const server = createServer((_req, res) => {
-                res.writeHead(200, { 'Content-Type': 'text/event-stream' })
-                const emit = (delta: object, finish_reason: string | null) =>
-                    writeOpenAIStreamChunk(res, {
-                        id: 'chatcmpl-test', object: 'chat.completion.chunk',
-                        created: 0, model: 'gpt-test',
-                        choices: [{ index: 0, delta, finish_reason }],
-                        ...(finish_reason ? { usage: {
-                            prompt_tokens: 2, completion_tokens: 1, total_tokens: 3,
-                        } } : {}),
-                    })
-                if (++pass % 2 === 1) {
-                    emit({ role: 'assistant', content: openFence ? '~~~' : 'Checking.' }, null)
-                    emit({ tool_calls: [{
-                        index: 0, id: 'a-call', type: 'function',
-                        function: { name: 'echo_result', arguments:
-                            JSON.stringify({ argv: ['PRIVATE TOOL DATA'] }) },
-                    }] }, 'tool_calls')
-                } else {
-                    emit({ role: 'assistant', content: openFence
-                        ? `~~~\n\n${final}` : final }, 'stop')
-                }
-                writeOpenAIStreamChunk(res, '[DONE]')
-                res.end()
+            // Omit provider and model to exercise OpenAI auto-selection.
+            const requests: { path?: string; model: string }[] = []
+            const server = createServer((req, res) => {
+                let body = ''
+                req.setEncoding('utf8')
+                req.on('data', chunk => { body += chunk })
+                req.on('end', () => {
+                    requests.push({ path: req.url, model: JSON.parse(body).model })
+                    if (requests.length % 2 === 1) {
+                        writeOpenAIResponse(res, openFence ? '~~~' : 'Checking.', {
+                            name: 'echo_result', argv: ['PRIVATE TOOL DATA'],
+                        })
+                    } else {
+                        writeOpenAIResponse(res, openFence
+                            ? `~~~\n\n${final}` : final)
+                    }
+                })
             })
             const baseURL = await listenForOpenAI(server)
             const env = { OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: baseURL }
@@ -214,6 +259,8 @@ describe('main generate CLI flags', () => {
                 writeFileSync(file, original)
                 const result = await runMain(['--format', 'jsonl', '-if', file], env)
                 expect(result.exitCode).toBe(0)
+                const route = { path: '/v1/responses', model: 'gpt-6.2-sol' }
+                expect(requests).toEqual([route, route])
                 expect(result.stderr).toBe('')
                 const events = readEvents(result.stdout)
                 expect(events.map(event => event.type)).toEqual([
@@ -397,60 +444,9 @@ Hello
         const stateDir = join(dir, `${format}-sigint-output-state`)
 
         const server = createServer((_req, res) => {
-            res.writeHead(200, {
-                'Content-Type': 'text/event-stream',
-                'Cache-Control': 'no-cache',
+            writeOpenAIResponse(res, 'before tool', {
+                name: 'slow_tool', argv: [],
             })
-            writeOpenAIStreamChunk(res, {
-                id: 'chatcmpl-test',
-                object: 'chat.completion.chunk',
-                created: 0,
-                model: 'llama3.2',
-                choices: [{
-                    index: 0,
-                    delta: { role: 'assistant', content: 'before tool' },
-                    finish_reason: null,
-                }],
-            })
-            writeOpenAIStreamChunk(res, {
-                id: 'chatcmpl-test',
-                object: 'chat.completion.chunk',
-                created: 0,
-                model: 'llama3.2',
-                choices: [{
-                    index: 0,
-                    delta: {
-                        tool_calls: [{
-                            index: 0,
-                            id: 'call_slow',
-                            type: 'function',
-                            function: {
-                                name: 'slow_tool',
-                                arguments: '{"argv":[]}',
-                            },
-                        }],
-                    },
-                    finish_reason: null,
-                }],
-            })
-            writeOpenAIStreamChunk(res, {
-                id: 'chatcmpl-test',
-                object: 'chat.completion.chunk',
-                created: 0,
-                model: 'llama3.2',
-                choices: [{
-                    index: 0,
-                    delta: {},
-                    finish_reason: 'tool_calls',
-                }],
-                usage: {
-                    prompt_tokens: 1,
-                    completion_tokens: 1,
-                    total_tokens: 2,
-                },
-            })
-            writeOpenAIStreamChunk(res, '[DONE]')
-            res.end()
         })
         const baseURL = await listenForOpenAI(server)
 
@@ -476,7 +472,7 @@ Hello
                     'interlocutor:',
                     '  name: Assistant',
                     '  prompt: hi',
-                    '  provider: openai/chat',
+                    '  provider: openai',
                     '  model: gpt-test',
                     '  tools:',
                     '    - name: slow_tool',
@@ -543,7 +539,7 @@ Hello
             sawRequest = resolve
         })
         const server = createServer((req) => {
-            if (req.url?.includes('/v1/chat/completions')) sawRequest()
+            if (req.url?.includes('/v1/responses')) sawRequest()
         })
         const baseURL = await listenForOpenAI(server)
 
@@ -563,7 +559,7 @@ Hello
                     'interlocutor:',
                     '  name: Assistant',
                     '  prompt: hi',
-                    '  provider: openai/chat',
+                    '  provider: openai',
                     '  model: gpt-test',
                     '---',
                     '',

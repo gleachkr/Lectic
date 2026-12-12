@@ -74,9 +74,19 @@ describe('provider-aware configuration', () => {
     const pinned = doc('provider: anthropic\n  model: claude-sonnet-4-6\n  |')
     expect((await complete(pinned)).map(i => i.label)).toContain('thinking_budget')
     expect(await hover(pinned.replace('|', 'max_tokens: 100'), 'max_tokens')).toContain('32,000')
-    const chat = doc('provider: openai/chat\n  thinking_effort: |')
-    expect((await complete(chat)).map(i => i.label)).toContain('none')
-    expect(await hover(chat.replace('|', 'none'), 'name: A')).toContain('gpt-5.4` (default)')
+    const sol = doc('provider: openai')
+    expect(await hover(sol, 'name: A')).toContain('gpt-6.2-sol` (default)')
+  })
+
+  test('offers only Responses for OpenAI and rejects the old provider', async () => {
+    const items = await complete(doc('provider: openai|'))
+    expect(items.map(i => i.label)).toEqual(['openai'])
+    const text = doc('provider: openai/chat')
+    const issues = await buildDiagnostics(remark().parse(text), text)
+    expect(issues).toContainEqual(expect.objectContaining({
+      severity: DiagnosticSeverity.Error,
+      message: expect.stringContaining('provider'),
+    }))
   })
 
   test('uses inherited models by name rather than local array index', async () => {

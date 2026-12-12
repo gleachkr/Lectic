@@ -25,7 +25,7 @@ describe("model diagnostics", () => {
   test("warns on unknown model for interlocutors[i] with merged provider", async () => {
     const text = `---\ninterlocutors:\n  - name: B\n    prompt: p\n    provider: openai\n    model: gpt-does-not-exist\n---\nBody\n`
     ;(modelRegistry as any).cache = new Map([
-      [LLMProvider.OpenAIResponses, ["gpt-4o-mini", "gpt-4o"]]
+      [LLMProvider.OpenAI, ["gpt-4o-mini", "gpt-4o"]]
     ])
     const diags = await withTemporaryLecticConfig(() =>
       computeModelDiagnostics(text)

@@ -9,11 +9,7 @@ available in your environment.
 If you do not set `provider`, Lectic checks for keys in this order and uses
 the first one it finds:
 
-Anthropic → Gemini → OpenAI (Chat Completions) → OpenRouter.
-
-When `OPENAI_API_KEY` is detected, the auto-selected provider is `openai/chat`
-(the legacy Chat Completions API), **not** `openai` (the Responses API). If you
-want the Responses API, set `provider: openai` explicitly.
+Anthropic → Gemini → OpenAI (Responses API) → OpenRouter.
 
 Set one of these environment variables before you run Lectic:
 
@@ -35,16 +31,17 @@ When the merged configuration omits `model`, Lectic uses these defaults:
 | `anthropic` | `claude-sonnet-5-5` |
 | `anthropic/bedrock` | `us.anthropic.claude-sonnet-5-5` |
 | `openai`, `codex` | `gpt-6.2-sol` |
-| `openai/chat` | `gpt-5.4` |
 | `gemini` | `gemini-flash-latest` |
 | `openrouter` | `google/gemini-flash-latest` |
 | `ollama` | `llama3.2` |
 
-Chat Completions stays on GPT-5.4 because GPT-6.2 Sol requires the
-Responses API for tool calls. To use Sol with an OpenAI API key and
-Lectic tools, set `provider: openai`.
-
 ### Upgrading to 0.0.4
+
+Replace `provider: openai/chat` with `provider: openai` in `.lec` files
+and `lectic.yaml`. Lectic now uses the Responses API for OpenAI, including
+when it selects OpenAI from `OPENAI_API_KEY`. If you set `OPENAI_BASE_URL`,
+check that the endpoint supports `/responses`. Chat-only models and
+endpoints no longer work with this provider.
 
 If you omit `model`, check your thinking settings. Neither Sonnet 5.5
 nor GPT-6.2 Sol accepts `thinking_effort: none`. Omit the field for the
@@ -52,7 +49,7 @@ model default or use `low` to reduce reasoning. Remove `thinking_budget`
 for Sonnet 5.5 and `temperature` for Sol. Sonnet 5.5 uses adaptive thinking
 and Lectic defaults to a 128,000-token output limit per request.
 
-To keep the previous behavior, pin `model` to `claude-sonnet-4-6`,
+To keep the previous model, pin `model` to `claude-sonnet-4-6`,
 `us.anthropic.claude-sonnet-4-20250514-v1:0`, or `gpt-5.4` as appropriate,
 if your provider still offers it.
 
@@ -102,13 +99,10 @@ If you have not logged in yet, run a `.lec` file with `provider: codex`
 first.
 :::
 
-## OpenAI: two provider strings
+## OpenAI
 
-OpenAI has two modes in Lectic today.
-
-- `openai` selects the Responses API. Choose this when you want native tools
-  like search and code.
-- `openai/chat` selects the legacy Chat Completions API.
+`provider: openai` uses the Responses API and supports native tools such
+as search and code execution.
 
 ### Interrupted Responses streams
 
@@ -152,15 +146,6 @@ interlocutor:
   name: Assistant
   prompt: You are a helpful assistant.
   provider: openai
-```
-
-**OpenAI Chat Completions** (legacy API):
-
-```yaml
-interlocutor:
-  name: Assistant
-  prompt: You are a helpful assistant.
-  provider: openai/chat
 ```
 
 **Codex** (via ChatGPT subscription):
@@ -209,13 +194,13 @@ Providers differ in what they accept as input. Here's a rough guide:
 |----------|------|--------|------|-------|-------|
 | Anthropic | ✓ | ✓ | ✓ | ✗ | ✗ |
 | Gemini | ✓ | ✓ | ✓ | ✓ | ✓ |
-| OpenAI | ✓ | ✓ | ✓ | varies* | ✗ |
-| Codex | ✓ | ✓ | ✓ | varies* | ✗ |
+| OpenAI | ✓ | ✓ | ✓ | Astra | Astra |
+| Codex | ✓ | ✓ | ✓ | varies | ✗ |
 | OpenRouter | varies by model | | | | |
 | Ollama | ✓ | varies | ✗ | ✗ | ✗ |
 
-\* Audio support depends on model. For OpenAI audio workflows you may need
-`provider: openai/chat` with an audio-capable model.
+For OpenAI audio input and video understanding, set `model: gpt-6.3-astra`.
+The default model, `gpt-6.2-sol`, accepts neither.
 
 Support changes quickly. Consult each provider's documentation for current
 limits on formats, sizes, and rate limits.

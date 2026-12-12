@@ -4,8 +4,8 @@ import { DiagnosticSeverity } from "vscode-languageserver/node"
 import { LLMProvider } from "../types/provider"
 import { AnthropicBackend } from "../backends/anthropic"
 import { GeminiBackend } from "../backends/gemini"
+import { ChatCompletionsBackend } from "../backends/chat-completions"
 import { OpenAIBackend } from "../backends/openai"
-import { OpenAIResponsesBackend } from "../backends/openai-responses"
 import { CodexBackend } from "../backends/codex"
 import { CodexAuth } from "../auth/codex"
 import { buildHeaderRangeIndex } from "./yamlRanges"
@@ -67,29 +67,19 @@ class ModelRegistry {
 
     // OpenAI Responses
     if (process.env["OPENAI_API_KEY"]) {
-      const oai = new OpenAIResponsesBackend({
-        apiKeyEnv: 'OPENAI_API_KEY',
-        provider: LLMProvider.OpenAIResponses,
-        defaultModel: DEFAULT_MODELS[LLMProvider.OpenAIResponses],
-      })
-      tasks.push(oai.listModels().then(ms => {
-        this.cache.set(LLMProvider.OpenAIResponses, ms)
-      }).catch(() => { /* ignore */ }))
-
-      // The chat-completions compatible list often mirrors Responses.
-      const oaiChat = new OpenAIBackend({
+      const oai = new OpenAIBackend({
         apiKeyEnv: 'OPENAI_API_KEY',
         provider: LLMProvider.OpenAI,
         defaultModel: DEFAULT_MODELS[LLMProvider.OpenAI],
       })
-      tasks.push(oaiChat.listModels().then(ms => {
+      tasks.push(oai.listModels().then(ms => {
         this.cache.set(LLMProvider.OpenAI, ms)
       }).catch(() => { /* ignore */ }))
     }
 
     // OpenRouter
     if (process.env["OPENROUTER_API_KEY"]) {
-      const or = new OpenAIBackend({
+      const or = new ChatCompletionsBackend({
         apiKeyEnv: 'OPENROUTER_API_KEY',
         provider: LLMProvider.OpenRouter,
         defaultModel: DEFAULT_MODELS[LLMProvider.OpenRouter],
@@ -133,7 +123,6 @@ const ENUMERABLE_PROVIDERS = new Set<LLMProvider>([
   LLMProvider.Anthropic,
   LLMProvider.Gemini,
   LLMProvider.OpenAI,
-  LLMProvider.OpenAIResponses,
   LLMProvider.OpenRouter,
 ])
 

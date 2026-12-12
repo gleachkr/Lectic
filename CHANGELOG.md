@@ -14,7 +14,7 @@ for a tag and publish them on the corresponding GitHub Release.
   configuration, including tools, hooks, sandbox overrides, defaults
   and source locations.
 - Expiring uploads for supported large attachments are reused by default
-  on OpenAI Responses, OpenAI Chat, direct Anthropic and the Gemini
+  on OpenAI Responses, direct Anthropic and the Gemini
   Developer API. Set `upload_cache: false` to opt out. Anthropic Files
   are workspace-visible and not eligible for zero data retention.
 - `thinking_effort: persistent` for GPT-6.3 Astra on OpenAI Responses.
@@ -38,10 +38,9 @@ for a tag and publish them on the corresponding GitHub Release.
 ### Changed
 
 - Default models are now Sonnet 5.5 for Anthropic and Anthropic/Bedrock
-  and GPT-6.2 Sol for OpenAI Responses and Codex. `openai/chat` stays on
-  GPT-5.4 for tool support. When upgrading without a pinned model, remove
-  `thinking_effort: none`, `thinking_budget` on Sonnet 5.5 and `temperature`
-  on Sol. The LSP flags these settings.
+  and GPT-6.2 Sol for OpenAI and Codex. When upgrading without a pinned
+  model, remove `thinking_effort: none`, `thinking_budget` on Sonnet 5.5
+  and `temperature` on Sol. The LSP flags these settings.
 - Hook execution now distinguishes `background` and `detached` modes, so
   best-effort detached hooks no longer block shutdown.
 - Mimetype detection for `:attach` output and content links is now
@@ -50,6 +49,10 @@ for a tag and publish them on the corresponding GitHub Release.
 
 ### Removed
 
+- `openai/chat`. Replace it with `provider: openai`. `OPENAI_API_KEY`
+  now selects the Responses API, so custom `OPENAI_BASE_URL` endpoints
+  must support `/responses`. OpenRouter and Ollama still use Chat
+  Completions.
 - The A2A server, client tool, monitor, configuration, and SDK dependency.
 - Deprecated CLI aliases `-s`/`--short`, `-S`/`--Short`, and `-q`/`--quiet`.
   Use `--format block`, `--format raw`, and `--format none` instead.

@@ -14,7 +14,7 @@ const descriptions = {
   name: "Speaker name used in `:::Name` blocks, `:ask`, `:aside` and agent tools.",
   prompt: "System prompt. Accepts literal text or a `file:` or `exec:` source.",
   provider: "Backend for this interlocutor. By default, Lectic checks " +
-    "API keys in order: anthropic, gemini, openai/chat, openrouter.",
+    "API keys in order: anthropic, gemini, openai, openrouter.",
   model: "Model identifier sent to the selected provider.",
   account: "API key or named Codex login. May use a `file:` or `exec:` source. Omit for the default credentials.",
   temperature: "Sampling temperature from 0 to 1. Omit for the provider default.",
@@ -59,7 +59,7 @@ export function fieldProblem(
   if (!p) return
   const anthropic = p === P.Anthropic || p === P.AnthropicBedrock
   const sonnet55 = anthropic && model && anthropicModelFamily(model) === 'claude-sonnet-5-5'
-  const sol62 = (p === P.OpenAIResponses || p === P.OpenAI || p === P.Codex) &&
+  const sol62 = (p === P.OpenAI || p === P.Codex) &&
     model === 'gpt-6.2-sol'
   const ignored = () => ({
     severity: 'warning' as const,
@@ -82,7 +82,7 @@ export function fieldProblem(
       if (p === P.AnthropicBedrock || p === P.Ollama) return ignored()
       break
     case 'upload_cache':
-      if (![P.Anthropic, P.OpenAI, P.OpenAIResponses, P.Gemini].includes(p)) return ignored()
+      if (![P.Anthropic, P.OpenAI, P.Gemini].includes(p)) return ignored()
       break
     case 'verbosity':
       if (anthropic || p === P.Gemini || p === P.Ollama) return error(msg.verbosityUnsupported(p))
@@ -95,7 +95,7 @@ export function fieldProblem(
       if ((sonnet55 || sol62) && value === 'none') {
         return error(`${model} does not support thinking_effort 'none'. Use 'low' or omit the field.`)
       }
-      if (value === 'persistent' && (p !== P.OpenAIResponses ||
+      if (value === 'persistent' && (p !== P.OpenAI ||
         (model !== undefined && !isOpenAIAstra(p, model)))) {
         return error(Messages.openai.persistentReasoningUnsupported())
       }

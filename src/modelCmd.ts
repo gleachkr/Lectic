@@ -2,8 +2,8 @@ import { DEFAULT_MODELS } from "./backends/defaults"
 import { LLMProvider } from "./types/provider"
 import { AnthropicBackend } from "./backends/anthropic"
 import { GeminiBackend } from "./backends/gemini"
-import { OpenAIResponsesBackend } from "./backends/openai-responses"
 import { OpenAIBackend } from "./backends/openai"
+import { ChatCompletionsBackend } from "./backends/chat-completions"
 import { CodexBackend } from "./backends/codex"
 import { CodexAuth } from "./auth/codex"
 
@@ -21,17 +21,17 @@ export async function listModels() {
   }
   // OpenAI (Responses)
   if (process.env['OPENAI_API_KEY']) {
-    const openai = new OpenAIResponsesBackend({
+    const openai = new OpenAIBackend({
       apiKeyEnv: 'OPENAI_API_KEY',
-      provider: LLMProvider.OpenAIResponses,
-      defaultModel: DEFAULT_MODELS[LLMProvider.OpenAIResponses],
+      provider: LLMProvider.OpenAI,
+      defaultModel: DEFAULT_MODELS[LLMProvider.OpenAI],
     })
     const models = await openai.listModels()
-    out.push({ name: LLMProvider.OpenAIResponses, models })
+    out.push({ name: LLMProvider.OpenAI, models })
   }
   // OpenRouter
   if (process.env['OPENROUTER_API_KEY']) {
-    const openrouter = new OpenAIBackend({
+    const openrouter = new ChatCompletionsBackend({
       apiKeyEnv: 'OPENROUTER_API_KEY',
       provider: LLMProvider.OpenRouter,
       defaultModel: DEFAULT_MODELS[LLMProvider.OpenRouter],

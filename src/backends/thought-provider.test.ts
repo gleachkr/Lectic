@@ -1,6 +1,6 @@
 import { expect, it, describe } from "bun:test";
 import { AnthropicBackend } from "./anthropic";
-import { OpenAIResponsesBackend } from "./openai-responses";
+import { OpenAIBackend } from "./openai";
 import { GeminiBackend } from "./gemini";
 import { AssistantMessage, UserMessage } from "../types/message";
 import { LLMProvider } from "../types/provider";
@@ -60,10 +60,10 @@ describe("Thought provider matching", () => {
     });
   });
 
-  it("OpenAIResponsesBackend should skip non-openai thought blocks", async () => {
-    const backend = new OpenAIResponsesBackend({
+  it("OpenAIBackend should skip non-openai thought blocks", async () => {
+    const backend = new OpenAIBackend({
       apiKeyEnv: "OPENAI_API_KEY",
-      provider: LLMProvider.OpenAIResponses,
+      provider: LLMProvider.OpenAI,
       defaultModel: "gpt-4",
     });
     const thought = serializeThoughtBlock({
@@ -80,10 +80,10 @@ describe("Thought provider matching", () => {
     expect(messages).toHaveLength(0);
   });
 
-  it("OpenAIResponsesBackend should strip comments from user messages", async () => {
-    const backend = new OpenAIResponsesBackend({
+  it("OpenAIBackend should strip comments from user messages", async () => {
+    const backend = new OpenAIBackend({
       apiKeyEnv: "OPENAI_API_KEY",
-      provider: LLMProvider.OpenAIResponses,
+      provider: LLMProvider.OpenAI,
       defaultModel: "gpt-4",
     });
     const msg = new UserMessage({
@@ -99,10 +99,10 @@ describe("Thought provider matching", () => {
     });
   });
 
-  it("OpenAIResponsesBackend should include openai thought blocks", async () => {
-    const backend = new OpenAIResponsesBackend({
+  it("OpenAIBackend should include openai thought blocks", async () => {
+    const backend = new OpenAIBackend({
       apiKeyEnv: "OPENAI_API_KEY",
-      provider: LLMProvider.OpenAIResponses,
+      provider: LLMProvider.OpenAI,
       defaultModel: "gpt-4",
     });
     const thought = serializeThoughtBlock({
