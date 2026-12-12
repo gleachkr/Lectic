@@ -9,6 +9,8 @@ for a tag and publish them on the corresponding GitHub Release.
 
 ### Added
 
+- `thinking_effort: persistent` for GPT-6.3 Astra on OpenAI Responses.
+- Audio and video attachments for GPT-6.3 Astra on OpenAI Responses.
 - `--format jsonl` for machine-readable generation events and a parsed final
   assistant message. Lectic Live uses it instead of reparsing generation
   output in a second subprocess.

@@ -56,7 +56,7 @@ describe("header field diagnostics", () => {
     expect(d!.range.start.line).toBe(idx)
   })
 
-  test("accepts xhigh and max thinking efforts", async () => {
+  test("accepts xhigh, max, and persistent thinking efforts", async () => {
     const text = [
       "---",
       "interlocutors:",
@@ -66,6 +66,11 @@ describe("header field diagnostics", () => {
       "  - name: B",
       "    prompt: p",
       "    thinking_effort: max",
+      "  - name: C",
+      "    prompt: p",
+      "    provider: openai",
+      "    model: gpt-6.3-astra",
+      "    thinking_effort: persistent",
       "---",
       "Body",
       "",
@@ -90,7 +95,7 @@ describe("header field diagnostics", () => {
     const diags = await buildDiagnostics(ast, text, undefined)
     const diag = findDiag(diags, "thinking effort for A")
     expect(diag).toBeDefined()
-    expect(diag!.message).toContain("'xhigh' or 'max'")
+    expect(diag!.message).toContain("'xhigh', 'max' or 'persistent'")
   })
 
   test("accepts verbosity and service tier values", async () => {

@@ -1021,6 +1021,7 @@ describe("completions (unit)", () => {
     expect(labels.has("high")).toBeTrue()
     expect(labels.has("xhigh")).toBeTrue()
     expect(labels.has("max")).toBeTrue()
+    expect(labels.has("persistent")).toBeTrue()
   })
 
   test("suggests verbosity values", async () => {

@@ -75,7 +75,16 @@ export function detectMimetypeFromBytes(
   filename?: string,
 ): string {
   const fromMagic = detectFromMagicBytes(bytes)
-  if (fromMagic) return fromMagic
+  if (fromMagic) {
+    // These containers can carry audio or video under the same signature.
+    if (fromMagic === "video/webm" && /\.weba$/i.test(filename ?? "")) {
+      return "audio/webm"
+    }
+    if (fromMagic === "video/mp4" && /\.m4a$/i.test(filename ?? "")) {
+      return "audio/x-m4a"
+    }
+    return fromMagic
+  }
 
   if (filename) {
     const extType = Bun.file(filename).type

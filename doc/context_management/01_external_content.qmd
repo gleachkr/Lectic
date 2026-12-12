@@ -29,12 +29,33 @@ What does this README say?
 - **Images**: PNG, JPEG, GIF, and WebP images are supported.
 - **PDFs**: Content from PDF files can be extracted (requires a provider that
   supports PDF ingestion, such as Anthropic, Gemini, or OpenAI).
-- **Audio**: Gemini and OpenAI support audio inputs. For OpenAI, use
-  `provider: openai/chat` with an audio‑capable model; supported formats
-  include MP3, MPEG, and WAV. Gemini supports a broader set of audio types.
-- **Video**: Gemini supports video understanding. See supported formats in
-  Google's docs:
-  https://ai.google.dev/gemini-api/docs/video-understanding#supported-formats
+- **Audio**: GPT-6.3 Astra on OpenAI Responses supports WAV, MP3, M4A,
+  Ogg, and audio WebM (`.weba` for local files). Gemini also accepts audio.
+  With `provider: openai/chat`, use an audio-capable Chat Completions model
+  with MP3 or WAV.
+- **Video**: GPT-6.3 Astra on OpenAI Responses and Gemini support video
+  understanding. See [Gemini's supported formats](https://ai.google.dev/gemini-api/docs/video-understanding#supported-formats).
+
+#### Audio and video with GPT-6.3 Astra
+
+Set `provider: openai` and `model: gpt-6.3-astra` in your interlocutor, then
+link to the recording as usual:
+
+```markdown
+What interrupted the speaker? [Recording](./interview.mp3)
+What changes around 0:15? [Video](./demo.mp4)
+```
+
+Lectic normally sends audio inline. It uploads larger audio files and videos
+through OpenAI's Files API and enables OpenAI's `video_read` tool when a
+video is in context. Lectic reuses uploads during the current generation and
+tries to delete them when it ends. The uploads expire after one hour if
+cleanup fails, or 25 hours with `thinking_effort: persistent` so the files
+remain available through its 24-hour deadline. Audio clips are limited to
+20 minutes; see OpenAI's
+[audio limits](https://developers.openai.com/api/docs/guides/audio-understanding#formats-and-limits)
+for size and per-request limits. Astra media support uses the public
+Responses API, not `provider: codex` or `provider: openai/chat`.
 
 ### URI Schemes
 

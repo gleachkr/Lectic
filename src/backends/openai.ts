@@ -320,6 +320,11 @@ export class OpenAIBackend extends Backend<
       this.provider === LLMProvider.OpenRouter
     const verbosity = lectic.header.interlocutor.verbosity
     const serviceTier = lectic.header.interlocutor.service_tier
+    const effort = lectic.header.interlocutor.thinking_effort
+
+    if (effort === "persistent") {
+      throw Error(Messages.interlocutor.thinkingEffortUnsupported(this.provider, effort))
+    }
 
     if (verbosity && !supportsOpenAIControls) {
       throw Error(Messages.interlocutor.verbosityUnsupported(this.provider))
@@ -333,7 +338,7 @@ export class OpenAIBackend extends Backend<
       model,
       temperature: lectic.header.interlocutor.temperature,
       max_completion_tokens: lectic.header.interlocutor.max_tokens,
-      reasoning_effort: lectic.header.interlocutor.thinking_effort,
+      reasoning_effort: effort,
       verbosity,
       service_tier: openAIServiceTier(serviceTier),
       prompt_cache_key: lectic.header.id,

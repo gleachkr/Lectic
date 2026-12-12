@@ -434,6 +434,11 @@ export class AnthropicBackend extends Backend<
     const { messages, lectic } = opt
     const verbosity = lectic.header.interlocutor.verbosity
     const requestedTier = lectic.header.interlocutor.service_tier
+    const effort = lectic.header.interlocutor.thinking_effort
+
+    if (effort === "persistent") {
+      throw Error(Messages.interlocutor.thinkingEffortUnsupported(this.provider, effort))
+    }
 
     if (verbosity) {
       throw Error(Messages.interlocutor.verbosityUnsupported(this.provider))
@@ -464,9 +469,8 @@ export class AnthropicBackend extends Backend<
       }
     }
 
-    if (lectic.header.interlocutor.thinking_effort &&
-        lectic.header.interlocutor.thinking_effort !== "none") {
-      output_config.effort = lectic.header.interlocutor.thinking_effort
+    if (effort && effort !== "none") {
+      output_config.effort = effort
     }
 
     Logger.debug("anthropic - messages", messages)
@@ -486,7 +490,7 @@ export class AnthropicBackend extends Backend<
           budget_tokens: lectic.header.interlocutor.thinking_budget,
         } : output_config.effort ? {
           type: "adaptive",
-        } : lectic.header.interlocutor.thinking_effort === "none" ? {
+        } : effort === "none" ? {
           type: "disabled",
         } : undefined
     })

@@ -273,7 +273,7 @@ describe('LecticHeader', () => {
       expect(header.interlocutor.account).toBe('sk-exec-account');
     });
 
-    it.each(['xhigh', 'max'])(
+    it.each(['xhigh', 'max', 'persistent'])(
       'accepts the %s thinking effort',
       (thinking_effort) => {
         const spec = {
@@ -298,7 +298,7 @@ describe('LecticHeader', () => {
       };
 
       expect(() => validateLecticHeaderSpec(spec as any)).toThrow(
-        "one of 'none', 'low', 'medium', 'high', 'xhigh' or 'max'."
+        "one of 'none', 'low', 'medium', 'high', 'xhigh', 'max' or 'persistent'."
       );
     });
 

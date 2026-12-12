@@ -1,4 +1,4 @@
-import OpenAI from "openai"
+import OpenAI, { toFile } from "openai"
 import type { Message } from "../types/message"
 import type { HasModel, Lectic } from "../types/lectic"
 import type { BackendCompletion, BackendUsage, StreamChunk } from "../types/backend"
@@ -6,6 +6,7 @@ import { Backend } from "../types/backend"
 import { LLMProvider } from "../types/provider"
 import { type MessageAttachmentPart } from "../types/attachment"
 import { Logger } from "../logging/logger"
+import { Messages } from "../constants/messages"
 import {
   systemPrompt,
   wrapForeignAssistantMessage,
@@ -26,6 +27,12 @@ import type { ToolCallEntry, ToolRegistry } from "../types/backend"
 import { openAIToolSchema, strictify } from "../types/openaiSchema.ts"
 import type { ThoughtBlock } from "../types/thought"
 import { codexServiceTier, openAIServiceTier } from "./modelControls"
+import {
+  astraMediaPart,
+  responsesUserMessage,
+  type ResponsesInputItem,
+  type ResponsesUserPart,
+} from "./openai-media"
 
 const WEBSOCKET_STREAM_MAX_RETRIES = 5
 const WEBSOCKET_STREAM_RETRY_INITIAL_DELAY_MS = 200
@@ -238,11 +245,17 @@ function getTools(lectic: Lectic): OpenAI.Responses.Tool[] {
 }
 
 async function partToContent(
-  part: MessageAttachmentPart
-): Promise<OpenAI.Responses.ResponseInputContent | null> {
+  part: MessageAttachmentPart,
+  astraMedia: boolean,
+): Promise<ResponsesUserPart | null> {
   const media_type = part.mimetype
   let bytes = part.bytes
   if (!(media_type && bytes)) return null
+
+  if (astraMedia) {
+    const media = astraMediaPart(part)
+    if (media) return media
+  }
 
   switch (media_type) {
     case "image/gif":
@@ -284,7 +297,7 @@ async function partToContent(
 }
 
 export class OpenAIResponsesBackend extends Backend<
-  OpenAI.Responses.ResponseInputItem,
+  ResponsesInputItem,
   OpenAI.Responses.Response
 > {
   provider: LLMProvider
@@ -293,6 +306,7 @@ export class OpenAIResponsesBackend extends Backend<
   apiKeyValue?: string
   url?: string
   cache_retention: boolean = true
+  private readonly uploads = new WeakMap<ResponsesInputItem[], string[]>()
 
   constructor(opt: {
     apiKeyEnv: string
@@ -320,13 +334,22 @@ export class OpenAIResponsesBackend extends Backend<
     }
   }
 
+  private isOpenAIAstra(lectic: Lectic): boolean {
+    const model = lectic.header.interlocutor.model ?? this.defaultModel
+    // Codex shares this backend, but doesn't use the public Responses and
+    // Files API endpoints documented for Astra's Responses features.
+    return this.provider === LLMProvider.OpenAIResponses &&
+      model === "gpt-6.3-astra"
+  }
+
   protected async handleMessage(
     msg: Message,
     lectic: Lectic,
     opt?: { inlineAttachments?: InlineAttachment[] }
   ) {
+    const astraMedia = this.isOpenAIAstra(lectic)
     if (msg.role === "assistant" && msg.name === lectic.header.interlocutor.name) {
-      const results: OpenAI.Responses.ResponseInput = []
+      const results: ResponsesInputItem[] = []
       let reset = false
 
       const { interactions } = msg.parseAssistantContent()
@@ -338,17 +361,17 @@ export class OpenAIResponsesBackend extends Backend<
         }
 
         if (interaction.attachments.length > 0) {
-          const attContent: OpenAI.Responses.ResponseInputContent[] = []
+          const attContent: ResponsesUserPart[] = []
           for (const a of interaction.attachments) {
             if (isAttachmentMime(a.mimetype)) {
-              const block = await partToContent(inlineAttachmentToPart(a))
+              const block = await partToContent(inlineAttachmentToPart(a), astraMedia)
               if (block) attContent.push(block)
             } else {
               attContent.push({ type: "input_text" as const, text: a.content })
             }
           }
           if (attContent.length > 0) {
-            results.push({ role: "user", content: attContent })
+            results.push(responsesUserMessage(attContent))
           }
         }
 
@@ -383,10 +406,10 @@ export class OpenAIResponsesBackend extends Backend<
         if (interaction.calls.length > 0) {
           const attachParts = await collectAttachmentPartsFromCalls(
             interaction.calls,
-            partToContent
+            (part) => partToContent(part, astraMedia),
           )
           if (attachParts.length > 0) {
-            results.push({ role: "user", content: attachParts })
+            results.push(responsesUserMessage(attachParts))
           }
         }
 
@@ -419,13 +442,13 @@ export class OpenAIResponsesBackend extends Backend<
 
     const parts: MessageAttachmentPart[] = await gatherMessageAttachmentParts(msg)
 
-    const content: OpenAI.Responses.ResponseInputMessageContentList = [
+    const content: ResponsesUserPart[] = [
       { type: "input_text", text: msg.content },
     ]
 
     for (const part of parts) {
       try {
-        const source = await partToContent(part)
+        const source = await partToContent(part, astraMedia)
         if (source) content.push(source)
       } catch (e) {
         const err = e instanceof Error ? e.message : String(e)
@@ -441,15 +464,78 @@ export class OpenAIResponsesBackend extends Backend<
     if (opt?.inlineAttachments !== undefined) {
       for (const t of opt.inlineAttachments) {
         if (isAttachmentMime(t.mimetype)) {
-          const block = await partToContent(inlineAttachmentToPart(t))
+          const block = await partToContent(inlineAttachmentToPart(t), astraMedia)
           if (block) content.push(block)
         } else {
           content.push({ type: "input_text", text: t.content })
         }
       }
     }
-    const messages : OpenAI.Responses.ResponseInput = [{ role: msg.role, content }]
-    return { messages, reset: false }
+    return { messages: [responsesUserMessage(content)], reset: false }
+  }
+
+  protected override async *runConversationLoop(
+    opt: Parameters<
+      Backend<ResponsesInputItem, OpenAI.Responses.Response>["runConversationLoop"]
+    >[0],
+  ): AsyncGenerator<string> {
+    try {
+      yield* super.runConversationLoop(opt)
+    } finally {
+      const ids = this.uploads.get(opt.messages)
+      if (ids?.length) {
+        this.uploads.delete(opt.messages)
+        const client = this.client
+        for (const id of ids) {
+          try {
+            await client.files.delete(id, { maxRetries: 0, timeout: 5_000 })
+          } catch (error) {
+            // Files also have an expiration policy if cleanup fails.
+            Logger.debug("OpenAI media upload cleanup failed", errorChainText(error))
+          }
+        }
+      }
+    }
+  }
+
+  private async prepareInput(
+    messages: ResponsesInputItem[],
+    persistent: boolean,
+  ): Promise<OpenAI.Responses.ResponseInput> {
+    const input: OpenAI.Responses.ResponseInput = []
+    for (const [i, message] of messages.entries()) {
+      if (message.type !== "user_message_with_uploads") {
+        input.push(message)
+        continue
+      }
+
+      const content: OpenAI.Responses.ResponseUserInputContent[] = []
+      for (const part of message.content) {
+        if (part.type !== "media_upload") {
+          content.push(part)
+          continue
+        }
+        const { id } = await this.client.files.create({
+          file: await toFile(part.bytes, part.filename, { type: part.mime }),
+          purpose: "user_data",
+          // Persistent turns can reference the file for up to 24 hours.
+          expires_after: {
+            anchor: "created_at", seconds: persistent ? 25 * 3_600 : 3_600,
+          },
+        })
+        const ids = this.uploads.get(messages) ?? []
+        ids.push(id)
+        this.uploads.set(messages, ids)
+        content.push(part.kind === "video"
+          ? { type: "input_video_reference", execution: "server", file_id: id }
+          : { type: "input_audio", file_id: id })
+      }
+      const ready = { role: "user", content } as const
+      // Keep the same file IDs in follow-ups, including hosted tool replay.
+      messages[i] = ready
+      input.push(ready)
+    }
+    return input
   }
 
   protected webSocketStreamRetryDelay(attempt: number): number {
@@ -460,7 +546,7 @@ export class OpenAIResponsesBackend extends Backend<
   }
 
   protected async createCompletion(opt: {
-    messages: OpenAI.Responses.ResponseInputItem[]
+    messages: ResponsesInputItem[]
     lectic: Lectic & HasModel
   }): Promise<BackendCompletion<OpenAI.Responses.Response>> {
     const { messages, lectic } = opt
@@ -490,13 +576,26 @@ export class OpenAIResponsesBackend extends Backend<
       ? codexServiceTier(requestedTier)
       : openAIServiceTier(requestedTier)
 
-    Logger.debug("openai - messages", messages)
+    const effort = lectic.header.interlocutor.thinking_effort
+    const persistent = effort === "persistent"
+    if (persistent && !this.isOpenAIAstra(lectic)) {
+      throw Error(Messages.openai.persistentReasoningUnsupported())
+    }
+
+    const input = await this.prepareInput(messages, persistent)
+    const tools = getTools(lectic)
+    if (persistent) tools.push({ type: "clock" })
+    if (input.some((item) => "role" in item && item.role === "user" &&
+        Array.isArray(item.content) &&
+        item.content.some((part) => part.type === "input_video_reference"))) {
+      tools.push({ type: "video_read", execution: "server" })
+    }
+
+    Logger.debug("openai - messages", input)
 
     const startStream = () => this.client.responses.stream({
       instructions: systemPrompt(lectic),
-      input: this.provider === LLMProvider.Codex
-        ? messages.map(codexInputItem)
-        : messages,
+      input: this.provider === LLMProvider.Codex ? input.map(codexInputItem) : input,
       model,
       include: ["reasoning.encrypted_content", "code_interpreter_call.outputs"],
       prompt_cache_key: lectic.header.id,
@@ -506,10 +605,10 @@ export class OpenAIResponsesBackend extends Backend<
           : undefined,
       temperature: lectic.header.interlocutor.temperature,
       max_output_tokens: lectic.header.interlocutor.max_tokens,
-      reasoning: lectic.header.interlocutor.thinking_effort
-        ? { effort: lectic.header.interlocutor.thinking_effort }
-        : undefined,
-      tools: getTools(lectic),
+      reasoning: persistent
+        ? { experimental: { persistent: { deadline: "24h" } } }
+        : effort ? { effort } : undefined,
+      tools,
       text,
       service_tier: serviceTier,
       store: false,
@@ -537,6 +636,7 @@ export class OpenAIResponsesBackend extends Backend<
         // no `output` field. Capture the raw snapshot so an SDK parser error
         // does not discard an otherwise complete response.
         let capturedSnapshot: OpenAI.Responses.Response | undefined
+        let deadlineExpired = false
         const accumulator: OpenAI.Responses.ResponseOutputItem[] = []
         const unfinishedTextItems = new Set<number>()
         let iterationError: unknown
@@ -550,6 +650,11 @@ export class OpenAIResponsesBackend extends Backend<
           for await (const event of stream) {
             if (event.type === "response.completed") {
               capturedSnapshot = event.response
+            }
+            if (event.type === "response.incomplete" &&
+                event.response.incomplete_details?.reason ===
+                  "reasoning_deadline_exceeded") {
+              deadlineExpired = true
             }
 
             if (event.type === "response.output_text.delta") {
@@ -626,6 +731,13 @@ export class OpenAIResponsesBackend extends Backend<
 
         const outcome = await finalOutcome
         const response = outcome.ok ? outcome.response : capturedSnapshot
+        if (deadlineExpired || response?.incomplete_details?.reason ===
+            "reasoning_deadline_exceeded") {
+          // Don't run tools or follow-up hooks for an expired turn.
+          const error = new Error(Messages.openai.reasoningDeadlineExceeded())
+          rejectFinal(error)
+          throw error
+        }
         if (response) {
           resolveFinal(normalizeResponseOutput(response, accumulator))
           return
@@ -645,7 +757,8 @@ export class OpenAIResponsesBackend extends Backend<
         }
 
         const completedItems = retryContextItems(accumulator)
-        if (completedItems.length > 0) messages.push(...completedItems)
+        messages.push(...completedItems)
+        input.push(...completedItems)
 
         // One final immediate attempt lets a transport switch to its HTTPS
         // fallback after the normal WebSocket retry limit is exhausted.
@@ -686,7 +799,7 @@ export class OpenAIResponsesBackend extends Backend<
   }
 
   protected applyReset(
-    messages: OpenAI.Responses.ResponseInputItem[],
+    messages: ResponsesInputItem[],
     resetAttachments: InlineAttachment[],
   ) {
     messages.length = 0
@@ -700,7 +813,7 @@ export class OpenAIResponsesBackend extends Backend<
   }
 
   protected appendAssistantMessage(
-    messages: OpenAI.Responses.ResponseInputItem[],
+    messages: ResponsesInputItem[],
     final: OpenAI.Responses.Response,
     _lectic: Lectic
   ) {
@@ -735,19 +848,22 @@ export class OpenAIResponsesBackend extends Backend<
   }
 
   protected async appendToolResults(opt: {
-    messages: OpenAI.Responses.ResponseInputItem[]
+    messages: ResponsesInputItem[]
     final: OpenAI.Responses.Response
     realized: ToolCall[]
     hookAttachments: InlineAttachment[]
     lectic: Lectic
   }): Promise<void> {
-    const { messages, realized, hookAttachments } = opt
-
-    const attachParts = await collectAttachmentPartsFromCalls(realized, partToContent)
+    const { messages, realized, hookAttachments, lectic } = opt
+    const astraMedia = this.isOpenAIAstra(lectic)
+    const attachParts = await collectAttachmentPartsFromCalls(
+      realized,
+      (part) => partToContent(part, astraMedia),
+    )
 
     for (const h of hookAttachments) {
       if (isAttachmentMime(h.mimetype)) {
-        const block = await partToContent(inlineAttachmentToPart(h))
+        const block = await partToContent(inlineAttachmentToPart(h), astraMedia)
         if (block) attachParts.push(block)
       } else {
         attachParts.push({ type: "input_text", text: h.content })
@@ -755,7 +871,7 @@ export class OpenAIResponsesBackend extends Backend<
     }
 
     if (attachParts.length > 0) {
-      messages.push({ role: "user", content: attachParts })
+      messages.push(responsesUserMessage(attachParts))
     }
 
     for (const call of realized) {

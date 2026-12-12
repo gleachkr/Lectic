@@ -152,12 +152,20 @@ An interlocutor object defines a single LLM "personality" or configuration.
 - `max_tool_use`: The maximum number of tool calls the LLM is allowed to
   make in a single turn.
 - `thinking_effort`: Optional hint about how much effort to spend reasoning.
-  One of `none`, `low`, `medium`, `high`, `xhigh`, or `max`. Supported values
-  vary by provider and model. Newer OpenAI and Codex models support `xhigh`;
-  GPT-5.6 Sol also supports `max`. Anthropic models with adaptive thinking
-  support `max`, and newer model families may also support `xhigh`. Gemini
-  supports values through `high`; use `thinking_budget` when an exact Gemini
-  thinking-token budget is required.
+  One of `none`, `low`, `medium`, `high`, `xhigh`, `max`, or `persistent`.
+  Supported values vary by provider and model. Newer OpenAI and Codex models
+  support `xhigh`; GPT-5.6 Sol also supports `max`. Anthropic models with
+  adaptive thinking support `max`, and newer model families may also support
+  `xhigh`. Gemini supports values through `high`; use `thinking_budget` when
+  an exact Gemini thinking-token budget is required.
+
+  `persistent` enables OpenAI's [persistent reasoning beta](https://developers.openai.com/api/docs/guides/persistent-reasoning)
+  for `provider: openai` with `model: gpt-6.3-astra`. It replaces fixed
+  reasoning effort and gives the model a 24-hour deadline, including time
+  spent in tools. This can increase token usage and cost. The deadline is
+  not a guarantee that a connection will stay open that long. Lectic streams
+  the turn in the foreground and does not resume it after interruption.
+  Normal tool-use and output limits still apply.
 - `thinking_budget`: Optional integer token budget for providers that
   support structured thinking phases (Anthropic, Anthropic/Bedrock,
   Gemini). Ignored by the `openai` and `openai/chat` providers.

@@ -147,6 +147,7 @@ async function getResult(
       break
     case "xhigh":
     case "max":
+    case "persistent":
       throw Error(Messages.interlocutor.thinkingEffortUnsupported(
         "gemini",
         lectic.header.interlocutor.thinking_effort,

@@ -225,6 +225,15 @@ describe("detectMimetypeFromBytes", () => {
     expect(detectMimetypeFromBytes(bytes)).toBe("video/mp4")
   })
 
+  it("uses the extension to distinguish audio-only WebM and MP4 containers", () => {
+    const webm = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3])
+    const mp4 = Buffer.from("\x00\x00\x00\x14ftypisom")
+    expect(detectMimetypeFromBytes(webm, "sound.weba")).toBe("audio/webm")
+    expect(detectMimetypeFromBytes(webm, "video.webm")).toBe("video/webm")
+    expect(detectMimetypeFromBytes(mp4, "sound.m4a")).toBe("audio/x-m4a")
+    expect(detectMimetypeFromBytes(mp4, "video.mp4")).toBe("video/mp4")
+  })
+
   it("returns application/octet-stream for unknown bytes containing nulls", () => {
     const bytes = new Uint8Array([0x00, 0x00, 0x00, 0x00, 0x00])
     expect(detectMimetypeFromBytes(bytes)).toBe("application/octet-stream")

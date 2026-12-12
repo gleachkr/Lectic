@@ -5,6 +5,7 @@ export const THINKING_EFFORTS = [
   "high",
   "xhigh",
   "max",
+  "persistent",
 ] as const
 
 export type ThinkingEffort = typeof THINKING_EFFORTS[number]

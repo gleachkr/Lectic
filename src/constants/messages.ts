@@ -73,6 +73,13 @@ export const Messages = {
     baseNull: () => `Something went wrong, got null for interlocutor`,
   },
 
+  openai: {
+    persistentReasoningUnsupported: () =>
+      "thinking_effort 'persistent' requires provider: openai and model: gpt-6.3-astra.",
+    reasoningDeadlineExceeded: () =>
+      "OpenAI's persistent reasoning deadline expired. The response is incomplete.",
+  },
+
   anthropic: {
     maxTokensReached: (hasText: boolean) =>
       (hasText
