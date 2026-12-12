@@ -130,13 +130,24 @@ Hover over elements to see documentation:
 - **Interlocutor names**: Hover on the value of `name:` or `agent:`, the
   name in `:ask[Name]` or `:aside[Name]`, or a `:::Name` opener. The
   summary shows the current provider, model, limits, configured controls,
-  tool and hook counts, and the source locations in merge order. It does
-  not reconstruct the settings used for a past reply.
+  tools, hooks, sandbox settings and source locations in merge order.
+  It does not reconstruct the settings used for a past reply.
+
+  Tool names include tools from nested kits. An MCP entry represents a
+  server, not the tools it might expose at runtime. Unnamed tools show
+  their kind, and unnamed hooks show their events. Speaker and global
+  hooks appear separately. Long lists end with the number omitted.
+
+  The sandbox default applies to exec tools and local MCP servers. A
+  speaker setting takes precedence over the header. Tools with their own
+  overrides are listed separately, including `sandbox: ""` (disabled).
+  Use `sandbox: {use: project}` with `sandbox_defs` to show the name
+  `project` instead of an inline wrapper. The hover describes configuration,
+  not the permissions enforced by the wrapper.
 
   The server resolves imports and expands kits without running `exec:`
-  sources, loading credentials, or starting tools. Tool counts are for
-  configured specifications, not tools discovered from running MCP
-  servers. Automatic provider selection uses the server's environment.
+  sources, loading credentials, or starting tools. Automatic provider
+  selection uses the server's environment.
 - **Directives**: Hover on built-in directives to see what they do.
 - **Macros**: Hover on a macro directive to preview its expansion.
 - **Tool calls**: Hover on a `<tool-call>` block to see a summary.

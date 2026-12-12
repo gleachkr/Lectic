@@ -228,7 +228,7 @@ function summarizeKitTools(tools: object[], max: number): string {
   const lines: string[] = []
 
   for (const t of tools.slice(0, max)) {
-    lines.push(summarizeToolSpec(t))
+    lines.push(`- ${toolLabel(t)}`)
   }
 
   const remaining = tools.length - Math.min(tools.length, max)
@@ -239,27 +239,22 @@ function summarizeKitTools(tools: object[], max: number): string {
   return lines.length > 0 ? lines.join("\n") : "(no tools)"
 }
 
-function summarizeToolSpec(tool: object): string {
-  if (!isObjectRecord(tool)) return "- (invalid tool spec)"
+// Static labels only. An MCP entry describes a server, not its live tools.
+export function toolLabel(tool: unknown, compact = false): string {
+  if (!isObjectRecord(tool)) return "(invalid tool spec)"
   const name = typeof tool["name"] === "string" ? tool["name"] : undefined
-
   const kind = TOOL_SPEC_KEYS.find(k => k in tool) ?? "tool"
-
-  if (kind === "kit") {
-    const kit = tool["kit"]
-    if (typeof kit === "string") return `- kit: ${kit}`
+  if (kind === "kit" || kind === "agent" || kind === "native") {
+    const target = tool[kind]
+    if (typeof target === "string") {
+      return name ? `${name} (${kind}: ${target})` : `${kind}: ${target}`
+    }
   }
-  if (kind === "agent") {
-    const agent = tool["agent"]
-    if (typeof agent === "string") return `- agent: ${agent}`
+  if (compact && name) {
+    if (kind === "exec") return name
+    if (kind === "mcp_command" || kind === "mcp_shttp") return `${name} (MCP)`
   }
-  if (kind === "native") {
-    const native = tool["native"]
-    if (typeof native === "string") return `- native: ${native}`
-  }
-
-  if (name) return `- ${name} (${kind})`
-  return `- ${kind}`
+  return name ? `${name} (${kind})` : kind
 }
 
 const TOOL_SPEC_KEYS = [

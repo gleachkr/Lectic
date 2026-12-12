@@ -11,7 +11,8 @@ for a tag and publish them on the corresponding GitHub Release.
 
 - Provider-aware completions, diagnostics, and field documentation for
   interlocutor settings. Hover on a speaker name to inspect the merged
-  configuration, defaults, and source locations.
+  configuration, including tools, hooks, sandbox overrides, defaults
+  and source locations.
 - Expiring uploads for supported large attachments are reused by default
   on OpenAI Responses, OpenAI Chat, direct Anthropic and the Gemini
   Developer API. Set `upload_cache: false` to opt out. Anthropic Files

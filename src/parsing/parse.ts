@@ -57,6 +57,8 @@ export type MergeIssue = ConfigResolutionIssue
 
 export type HeaderMergeResult = {
     spec: unknown
+    // Retain exact sandbox references for static inspection.
+    beforeUses: unknown
     errors: MergeIssue[]
     sources: ResolvedConfigSource[]
 }
@@ -81,7 +83,7 @@ export async function mergedHeaderSpecForDocDetailed(
 
     const spec = LecticHeader.normalizeMergedSpec(merged)
 
-    return { spec, errors: issues, sources }
+    return { spec, beforeUses: merged, errors: issues, sources }
 }
 
 export async function parseLectic(raw: string, include : (string | null)[]) : Promise<Lectic> {

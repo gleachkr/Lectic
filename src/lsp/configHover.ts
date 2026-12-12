@@ -6,7 +6,7 @@ import { isObjectRecord } from "../types/guards"
 import { LecticHeader, type ToolKitSpec } from "../types/lectic"
 import { LLMProvider } from "../types/provider"
 import type { ResolvedConfigSource } from "../utils/configDiscovery"
-import { code } from "./docs"
+import { code, oneLine, toolLabel, trimText } from "./docs"
 import { fieldDocs, fieldProblem, isField } from "./interlocutorFields"
 import { inspectHeader, modelContext, speakerAtPath, speakerNamed } from "./utils/provider"
 import { inRange } from "./utils/range"
@@ -56,13 +56,76 @@ function isKit(raw: unknown): raw is ToolKitSpec {
   return isObjectRecord(raw) && typeof raw['name'] === 'string' && Array.isArray(raw['tools'])
 }
 
-function countTools(tools: unknown, kits: unknown) {
-  if (tools === undefined) return '0'
-  if (!Array.isArray(tools)) return 'invalid tools'
+// Keep the summary useful in a small editor popup, even for long names.
+function preview<T>(items: T[], label: (item: T) => string): string {
+  const labels: string[] = []
+  let remaining = 200
+  for (const item of items.slice(0, 10)) {
+    const text = trimText(oneLine(label(item)), 48)
+    if (text.length > remaining) break
+    labels.push(code(text || '(unnamed)'))
+    remaining -= text.length + 2
+  }
+  const more = items.length - labels.length
+  if (more) labels.push(`… (+${more} more)`)
+  return labels.join(', ')
+}
+
+function hookLabel(hook: unknown): string {
+  if (!isObjectRecord(hook)) return 'invalid hook'
+  if (typeof hook['name'] === 'string' && hook['name']) return hook['name']
+  const on = hook['on']
+  if (typeof on === 'string') return `on ${on}`
+  if (Array.isArray(on)) return `on ${on.filter(e => typeof e === 'string').join('/')}`
+  return 'unnamed hook'
+}
+
+function sandboxLabel(value: unknown, defs: unknown): string {
+  if (value === undefined) return 'none'
+  if (value === '') return 'disabled'
+  if (typeof value === 'string') {
+    // Identify common wrappers without echoing arbitrary commands or flags.
+    if (/^\s*lectic\s+bwrap(?:\s|$)/.test(value)) return 'inline: lectic bwrap'
+    if (/^\s*bwrap(?:\s|$)/.test(value)) return 'inline: bwrap'
+    if (/^\s*(?:\S*\/)?lectic-nix-sandbox(?:\s|$)/.test(value)) return 'inline: lectic-nix-sandbox'
+    return 'inline'
+  }
+  if (!isObjectRecord(value) || typeof value['use'] !== 'string') return 'invalid'
+  const ref = value['use']
+  const disabled = Array.isArray(defs) && defs.some((d: unknown) =>
+    isObjectRecord(d) && d['name'] === ref && d['sandbox'] === '')
+  return disabled ? `${ref} (disabled)` : ref
+}
+
+function toolSummary(merge: HeaderMergeResult, name: string): string[] {
+  // Inspect the references themselves: two sandboxes may have identical
+  // commands, and an inline wrapper is not a reference to either one.
+  const root = LecticHeader.mergeSelectedInterlocutor(merge.beforeUses)
+  const fields = speakerNamed(root, name)
+  if (!fields || !isObjectRecord(root)) return []
+  const defs = root['sandbox_defs']
+  const sandbox = fields['sandbox'] ?? root['sandbox']
+  const scope = fields['sandbox'] != null ? 'speaker' : 'header'
+  const lines = ['- Sandbox default: ' + (sandbox === undefined ? 'none'
+    : `${code(trimText(oneLine(sandboxLabel(sandbox, defs)), 48))} (${scope})`)]
+  const tools = fields['tools'] ?? []
+  const kits = root['kits']
+  if (!Array.isArray(tools)) return [...lines, '- Tools: invalid tools']
+  let expanded: object[]
   try {
     const definitions = Array.isArray(kits) ? kits.filter(isKit) : []
-    return String(LecticHeader.expandTools(tools, definitions).length)
-  } catch { return 'unresolved kit' }
+    expanded = LecticHeader.expandTools(tools, definitions)
+  } catch { return [...lines, '- Tools: unresolved kit'] }
+  const overrides = expanded.filter(isObjectRecord).filter(t =>
+    ('exec' in t || 'mcp_command' in t) && t['sandbox'] != null)
+  if (overrides.length) {
+    lines.push(`- Sandbox overrides (${overrides.length}): ` + preview(overrides, t =>
+      `${trimText(toolLabel(t, true), 24)} → ${sandboxLabel(t['sandbox'], defs)}`))
+  }
+  lines.push(expanded.length
+    ? `- Tools (${expanded.length}): ${preview(expanded, t => toolLabel(t, true))}`
+    : '- Tools: none')
+  return lines
 }
 
 export function speakerHover(merge: HeaderMergeResult, name: string, range: Range): Hover | null {
@@ -94,12 +157,14 @@ export function speakerHover(merge: HeaderMergeResult, name: string, range: Rang
     lines.push(`- ${label[0].toUpperCase() + label.slice(1)}: ${code(String(value))}` +
       (problem ? ` (${problem.severity === 'error' ? 'unsupported' : 'ignored'})` : ''))
   }
-  const hooks = fields['hooks']
-  const global = root['hooks']
-  lines.push(`- Tool specs: ${countTools(fields['tools'], root['kits'])}` +
-    ` · Max rounds: ${typeof rounds === 'number' ? rounds : `${DEFAULT_MAX_TOOL_USE} (default)`}`)
-  lines.push(`- Hooks: ${Array.isArray(hooks) ? hooks.length : 0} speaker, ` +
-    `${Array.isArray(global) ? global.length : 0} global`)
+  const maxRounds = typeof rounds === 'number' ? rounds : `${DEFAULT_MAX_TOOL_USE} (default)`
+  lines.push(`- Max tool rounds: ${maxRounds === Infinity ? 'unlimited' : maxRounds}`)
+  lines.push(...toolSummary(merge, name))
+  for (const [label, hooks] of [['Speaker', fields['hooks']], ['Global', root['hooks']]] as const) {
+    if (Array.isArray(hooks) && hooks.length) {
+      lines.push(`- ${label} hooks (${hooks.length}): ${preview(hooks, hookLabel)}`)
+    }
+  }
   const parts = [`**${code(name)}**`, lines.join('\n'), sourcesFor(merge, name).join('\n')]
   if (merge.errors.length) parts.push('Configuration incomplete. See diagnostics.')
   return { range, contents: { kind: MarkupKind.Markdown, value: parts.join('\n\n') } }

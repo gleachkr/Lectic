@@ -162,8 +162,10 @@ Good morning.
       expect(summary).toContain('claude-opus-5-5')
       expect(summary).toContain('128,000 (default)')
       expect(summary).toContain('Thinking effort: `high`')
-      expect(summary).toContain('Tool specs: 3')
-      expect(summary).toContain('Hooks: 1 speaker, 1 global')
+      expect(summary).toContain('Tools (3): `exec`, `exec`, `agent: Dixie`')
+      expect(summary).toContain('Speaker hooks (1): `on run_start`')
+      expect(summary).toContain('Global hooks (1): `on run_end`')
+      expect(summary).toContain('Sandbox default: none')
       expect(summary).toContain('base.yaml:4')
       expect(summary).toContain('lectic.yaml:3')
       expect(summary).toContain('this document:3')
@@ -174,6 +176,57 @@ Good morning.
       expect(await hover(text, 'Good morning', dir)).toBe('')
       expect(await Bun.file(marker).exists()).toBeFalse()
     })
+  })
+
+  test('lists names, kit overrides and the exact inherited sandbox reference', async () => {
+    await withTemporaryLecticConfig(async dir => {
+      await Bun.write(join(dir, 'lectic.yaml'), `sandbox_defs:
+  - {name: first, sandbox: private-wrapper}
+  - {name: second, sandbox: private-wrapper}
+  - {name: off, sandbox: ""}
+sandbox: {use: first}
+hook_defs:
+  - {name: audit, on: tool_use_pre, do: private-command}
+hooks: [{use: audit}]
+kits:
+  - name: dev
+    tools:
+      - {name: files, mcp_command: private-server, sandbox: ""}
+      - {name: build, exec: private-exec, sandbox: {use: first}}
+interlocutors:
+  - name: A
+    prompt: hi
+    sandbox: {use: second}
+    tools: [{kit: dev}, {native: search}]
+`)
+      const text = doc(`hooks: [{name: verify, on: run_end, do: private-command}]
+  tools: [{name: run, exec: private-exec, sandbox: {use: off}}]`)
+      const summary = await hover(text, 'name: A', dir)
+      expect(summary).toContain('Sandbox default: `second` (speaker)')
+      expect(summary).toContain('Sandbox overrides (3): `files (MCP) → disabled`, `build → first`, `run → off (disabled)`')
+      expect(summary).toContain('Tools (4): `files (MCP)`, `build`, `native: search`, `run`')
+      expect(summary).toContain('Speaker hooks (1): `verify`')
+      expect(summary).toContain('Global hooks (1): `audit`')
+      expect(summary).not.toContain('private')
+      expect(await hover(doc('sandbox: ""'), 'name: A', dir))
+        .toContain('Sandbox default: `disabled` (speaker)')
+      const other = doc('provider: gemini').replace('name: A', 'name: B')
+      expect(await hover(other, 'name: B', dir)).toContain('Sandbox default: `first` (header)')
+    })
+  })
+
+  test('bounds long lists and hides commands, arguments and credentials', async () => {
+    const many = Array.from({ length: 12 }, (_, i) =>
+      `{name: t${i}, exec: private, env: {TOKEN: private}}`)
+    const text = doc(`sandbox: lectic bwrap --private
+  tools: [${many.join(', ')}]
+  hooks: [{on: [tool_use_pre, tool_use_post], do: private}]`)
+    const summary = await hover(text, 'name: A')
+    expect(summary).toContain('Sandbox default: `inline: lectic bwrap` (speaker)')
+    expect(summary).toContain('Tools (12): `t0`')
+    expect(summary).toContain('`t9`, … (+2 more)')
+    expect(summary).toContain('on tool_use_pre/tool_use_post')
+    expect(summary).not.toMatch(/private|TOKEN|t10/)
   })
 
   test('honors explicit overrides, provider defaults and invalid kits', async () => {

@@ -108,7 +108,10 @@ export class LecticHeader {
     // the same name, merge them so the single interlocutor includes
     // the properties from its list counterpart.
     static normalizeMergedSpec(raw: unknown): unknown {
-        const resolved = resolveNamedUses(raw)
+        return LecticHeader.mergeSelectedInterlocutor(resolveNamedUses(raw))
+    }
+
+    static mergeSelectedInterlocutor(resolved: unknown): unknown {
         if (!isObjectRecord(resolved)) return resolved
 
         const curInterlocutor = resolved['interlocutor']
@@ -126,7 +129,10 @@ export class LecticHeader {
         })
 
         if (otherInterlocutor) {
-            resolved['interlocutor'] = mergeValues(otherInterlocutor, curInterlocutor)
+            return {
+                ...resolved,
+                interlocutor: mergeValues(otherInterlocutor, curInterlocutor),
+            }
         }
 
         return resolved
