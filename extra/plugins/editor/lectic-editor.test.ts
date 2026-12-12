@@ -35,6 +35,7 @@ async function withFakeBridge(
   handler: (request: BridgeRequest) => unknown | Promise<unknown>,
   fn: () => Promise<void>
 ): Promise<void> {
+  let requests = 0
   const server = createServer((socket) => {
     socket.setEncoding("utf8")
     let buffer = ""
@@ -46,6 +47,7 @@ async function withFakeBridge(
       const line = buffer.slice(0, newline)
       buffer = buffer.slice(newline + 1)
       const request = JSON.parse(line) as BridgeRequest
+      requests++
       const result = await handler(request)
       if (request.id !== undefined) {
         socket.write(JSON.stringify({
@@ -72,12 +74,30 @@ async function withFakeBridge(
 
   try {
     await fn()
+    expect(requests).toBe(1)
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()))
     if (process.platform !== "win32") {
       rmSync(socketPath, { force: true })
     }
   }
+}
+
+// An inherited socket takes precedence over the fixture's LECTIC_STATE.
+// Only let the test itself select an editor or an open document.
+function scriptEnv(
+  parent: Record<string, string | undefined>,
+  overrides: Record<string, string | undefined> = {},
+) {
+  const env: Record<string, string | undefined> = { ...parent }
+  delete env["LECTIC_EDITOR_SOCKET"]
+  delete env["LECTIC_FILE"]
+  delete env["NVIM"]
+  Object.assign(env, overrides)
+  for (const [key, value] of Object.entries(env)) {
+    if (value === undefined) delete env[key]
+  }
+  return env
 }
 
 async function runTsScript(
@@ -88,19 +108,10 @@ async function runTsScript(
     env?: Record<string, string | undefined>
   }
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  const env = {
-    ...process.env,
-    ...(options?.env ?? {}),
-  }
-
-  for (const [key, value] of Object.entries(env)) {
-    if (value === undefined) delete env[key]
-  }
-
   const proc = Bun.spawn({
     cmd: [process.execPath, scriptPath, ...args],
     cwd: options?.cwd ?? repoRoot,
-    env,
+    env: scriptEnv(process.env, options?.env),
     stdout: "pipe",
     stderr: "pipe",
   })
@@ -112,6 +123,17 @@ async function runTsScript(
 }
 
 describe("lectic editor plugin", () => {
+  test("test subprocesses never inherit the invoking editor", () => {
+    const parent = {
+      LECTIC_EDITOR_SOCKET: "real-editor",
+      LECTIC_FILE: "real-file",
+      NVIM: "real-nvim",
+    }
+    expect(scriptEnv(parent)).toEqual({})
+    const fixture = { LECTIC_EDITOR_SOCKET: "fake-editor" }
+    expect(scriptEnv(parent, fixture)).toEqual(fixture)
+  })
+
   test("builds a parent nvim checktime command from NVIM", () => {
     expect(parentNvimChecktimeCommand({ NVIM: "/tmp/nvim.sock" })).toEqual([
       "nvim",

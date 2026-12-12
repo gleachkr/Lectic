@@ -49,6 +49,7 @@ for a tag and publish them on the corresponding GitHub Release.
 
 ### Fixed
 
+- Editor plugin tests no longer send prompts to the invoking editor.
 - Reset hook output now replaces the triggering assistant response across
   providers and transcript replay instead of preserving that response after
   the replacement context.
