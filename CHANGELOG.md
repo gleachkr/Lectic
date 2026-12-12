@@ -37,6 +37,11 @@ for a tag and publish them on the corresponding GitHub Release.
 
 ### Changed
 
+- Default models are now Sonnet 5.5 for Anthropic and Anthropic/Bedrock
+  and GPT-6.2 Sol for OpenAI Responses and Codex. `openai/chat` stays on
+  GPT-5.4 for tool support. When upgrading without a pinned model, remove
+  `thinking_effort: none`, `thinking_budget` on Sonnet 5.5 and `temperature`
+  on Sol. The LSP flags these settings.
 - Hook execution now distinguishes `background` and `detached` modes, so
   best-effort detached hooks no longer block shutdown.
 - Mimetype detection for `:attach` output and content links is now

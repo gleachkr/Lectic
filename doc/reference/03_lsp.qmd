@@ -85,8 +85,9 @@ The server catches errors before you run the file:
 - **YAML syntax errors**: Malformed frontmatter is flagged immediately.
 - **Missing required fields**: An interlocutor without a `name` or `prompt`
   triggers an error.
-- **Provider settings**: Settings that Lectic rejects (such as `verbosity`
-  on Gemini) are errors. Settings it ignores (such as `temperature` on
+- **Provider settings**: Settings rejected by Lectic or a known default
+  model (such as `verbosity` on Gemini or `thinking_budget` on Sonnet
+  5.5) are errors. Settings Lectic ignores (such as `temperature` on
   Anthropic) are warnings. If a local provider or model change conflicts
   with an inherited setting, look for the diagnostic on the override.
 - **Unknown properties**: A typo like `promt` instead of `prompt` shows a

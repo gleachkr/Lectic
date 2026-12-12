@@ -5,7 +5,7 @@ import { parseLectic } from "../parsing/parse"
 import { ToolCallResults } from "../types/tool"
 
 test.each([
-  { model: undefined, cap: undefined, expectedCap: 32_000 },
+  { model: undefined, cap: undefined, expectedCap: 128_000 },
   {
     model: "global.anthropic.claude-opus-5-5",
     cap: undefined, expectedCap: 128_000,
@@ -24,13 +24,12 @@ test.each([
   model: selectedModel, cap, expectedCap,
 }) => {
   const backend = new AnthropicBedrockBackend()
-  const model = selectedModel ?? backend.defaultModel
+  const model = selectedModel ?? "us.anthropic.claude-sonnet-5-5"
   const lectic = await parseLectic(`---
 interlocutor:
   name: Assistant
   prompt: Be helpful.
-  model: ${model}
-  temperature: 0
+${selectedModel ? `  model: ${selectedModel}\n` : ""}  temperature: 0
   nocache: true
 ${cap === undefined ? "" : `  max_tokens: ${cap}\n`}---
 

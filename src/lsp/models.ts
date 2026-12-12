@@ -1,3 +1,4 @@
+import { DEFAULT_MODELS } from "../backends/defaults"
 import type { Diagnostic } from "vscode-languageserver"
 import { DiagnosticSeverity } from "vscode-languageserver/node"
 import { LLMProvider } from "../types/provider"
@@ -69,7 +70,7 @@ class ModelRegistry {
       const oai = new OpenAIResponsesBackend({
         apiKeyEnv: 'OPENAI_API_KEY',
         provider: LLMProvider.OpenAIResponses,
-        defaultModel: 'gpt-5',
+        defaultModel: DEFAULT_MODELS[LLMProvider.OpenAIResponses],
       })
       tasks.push(oai.listModels().then(ms => {
         this.cache.set(LLMProvider.OpenAIResponses, ms)
@@ -79,7 +80,7 @@ class ModelRegistry {
       const oaiChat = new OpenAIBackend({
         apiKeyEnv: 'OPENAI_API_KEY',
         provider: LLMProvider.OpenAI,
-        defaultModel: 'gpt-4o-mini',
+        defaultModel: DEFAULT_MODELS[LLMProvider.OpenAI],
       })
       tasks.push(oaiChat.listModels().then(ms => {
         this.cache.set(LLMProvider.OpenAI, ms)
@@ -91,7 +92,7 @@ class ModelRegistry {
       const or = new OpenAIBackend({
         apiKeyEnv: 'OPENROUTER_API_KEY',
         provider: LLMProvider.OpenRouter,
-        defaultModel: 'google/gemini-2.5-flash',
+        defaultModel: DEFAULT_MODELS[LLMProvider.OpenRouter],
         url: 'https://openrouter.ai/api/v1',
       })
       tasks.push(or.listModels().then(ms => {

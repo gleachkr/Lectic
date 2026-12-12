@@ -127,17 +127,18 @@ An interlocutor object defines a single LLM "personality" or configuration.
 ### Model Configuration
 
 - `provider`: The LLM provider to use. Supported values include
-  `anthropic`, `anthropic/bedrock`, `openai` (Responses API),
+  `anthropic`, `anthropic/bedrock`, `codex`, `openai` (Responses API),
   `openai/chat` (legacy Chat Completions), `gemini`, `ollama`, and
   `openrouter`.
-- `model`: The specific model to use, e.g.,
-  `claude-sonnet-4-6`.
+- `model`: The specific model to use. If omitted, Lectic uses the
+  [provider default](../06_providers_and_models.qmd#default-models).
 - `account`: Optional credential selector. For API-key based providers,
   this is the API key to use and it may also be loaded from `file:` or
   `exec:`. For `provider: codex`, this selects a named Codex login so you
   can keep separate credentials per account.
 - `temperature`: A number between 0 and 1 controlling the randomness of the
-  output. Anthropic and Anthropic/Bedrock ignore this setting.
+  output. Anthropic and Anthropic/Bedrock ignore this setting. Omit it
+  for GPT-6.2 Sol.
 - `max_tokens`: The maximum number of tokens to generate per model request.
   Anthropic and Anthropic/Bedrock require a cap. If `max_tokens` is unset,
   Lectic follows Claude Code's model-based defaults: for example, 128,000
@@ -156,7 +157,8 @@ An interlocutor object defines a single LLM "personality" or configuration.
   Supported values vary by provider and model. Newer OpenAI and Codex models
   support `xhigh`; GPT-5.6 Sol also supports `max`. Anthropic models with
   adaptive thinking support `max`, and newer model families may also support
-  `xhigh`. Gemini supports values through `high`.
+  `xhigh`. Sonnet 5.5 and GPT-6.2 Sol do not accept `none`. Gemini
+  supports values through `high`.
 
   `persistent` enables OpenAI's [persistent reasoning beta](https://developers.openai.com/api/docs/guides/persistent-reasoning)
   for `provider: openai` with `model: gpt-6.3-astra`. It replaces fixed
@@ -165,9 +167,10 @@ An interlocutor object defines a single LLM "personality" or configuration.
   not a guarantee that a connection will stay open that long. Lectic streams
   the turn in the foreground and does not resume it after interruption.
   Normal tool-use and output limits still apply.
-- `thinking_budget`: Optional integer token budget for Anthropic and
-  Anthropic/Bedrock. Other backends ignore this field. For Gemini use
-  `thinking_effort` instead.
+- `thinking_budget`: Optional integer token budget for older Anthropic
+  and Anthropic/Bedrock models with manual thinking support. Sonnet 5.5
+  rejects manual budgets. Other backends ignore this field. Use
+  `thinking_effort` for Sonnet 5.5 and Gemini.
 - `verbosity`: Optional control for the length and level of detail in the
   final answer. One of `low`, `medium`, or `high`. This is sent as a native
   request option by `openai`, `openai/chat`, and `codex`. It is forwarded

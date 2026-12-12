@@ -1,3 +1,4 @@
+import { DEFAULT_MODELS } from "./backends/defaults"
 import { LLMProvider } from "./types/provider"
 import { AnthropicBackend } from "./backends/anthropic"
 import { GeminiBackend } from "./backends/gemini"
@@ -23,7 +24,7 @@ export async function listModels() {
     const openai = new OpenAIResponsesBackend({
       apiKeyEnv: 'OPENAI_API_KEY',
       provider: LLMProvider.OpenAIResponses,
-      defaultModel: 'gpt-5',
+      defaultModel: DEFAULT_MODELS[LLMProvider.OpenAIResponses],
     })
     const models = await openai.listModels()
     out.push({ name: LLMProvider.OpenAIResponses, models })
@@ -33,7 +34,7 @@ export async function listModels() {
     const openrouter = new OpenAIBackend({
       apiKeyEnv: 'OPENROUTER_API_KEY',
       provider: LLMProvider.OpenRouter,
-      defaultModel: 'google/gemini-2.5-flash',
+      defaultModel: DEFAULT_MODELS[LLMProvider.OpenRouter],
       url: 'https://openrouter.ai/api/v1',
     })
     const models = await openrouter.listModels()

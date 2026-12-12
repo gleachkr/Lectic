@@ -1,4 +1,6 @@
-import { anthropicMaxTokens, DEFAULT_MAX_TOOL_USE, DEFAULT_MODELS } from "../backends/defaults"
+import {
+  anthropicMaxTokens, anthropicModelFamily, DEFAULT_MAX_TOOL_USE, DEFAULT_MODELS,
+} from "../backends/defaults"
 import { isOpenAIAstra } from "../backends/modelControls"
 import { Messages } from "../constants/messages"
 import { LLMProvider as P } from "../types/provider"
@@ -49,13 +51,16 @@ export const FIELD_VALUES: Partial<Record<InterlocutorKey, readonly string[]>> =
   upload_cache: ['true', 'false'],
 }
 
-// Only enforce what Lectic itself rejects or ignores. Unknown providers
-// and models must not turn into a guessed compatibility error.
+// In addition to backend rules, flag known incompatibilities of the new
+// defaults. Don't guess capabilities for other models or compatible APIs.
 export function fieldProblem(
   { provider: p, model }: ModelContext, key: InterlocutorKey, value?: unknown,
 ): { severity: 'warning' | 'error', message: string } | undefined {
   if (!p) return
   const anthropic = p === P.Anthropic || p === P.AnthropicBedrock
+  const sonnet55 = anthropic && model && anthropicModelFamily(model) === 'claude-sonnet-5-5'
+  const sol62 = (p === P.OpenAIResponses || p === P.OpenAI || p === P.Codex) &&
+    model === 'gpt-6.2-sol'
   const ignored = () => ({
     severity: 'warning' as const,
     message: `${key} has no effect with provider ${p}.`,
@@ -64,9 +69,14 @@ export function fieldProblem(
   const msg = Messages.interlocutor
   switch (key) {
     case 'temperature':
+      if (sol62) return error('GPT-6.2 Sol does not support temperature. Remove it.')
       return anthropic ? ignored() : undefined
-    case 'nocache':
     case 'thinking_budget':
+      if (sonnet55) {
+        return error('Sonnet 5.5 uses adaptive thinking. Replace thinking_budget with thinking_effort.')
+      }
+      return anthropic ? undefined : ignored()
+    case 'nocache':
       return anthropic ? undefined : ignored()
     case 'account':
       if (p === P.AnthropicBedrock || p === P.Ollama) return ignored()
@@ -82,6 +92,9 @@ export function fieldProblem(
       if (anthropic && value === 'flex') return error(msg.serviceTierUnsupported(p, value))
       break
     case 'thinking_effort':
+      if ((sonnet55 || sol62) && value === 'none') {
+        return error(`${model} does not support thinking_effort 'none'. Use 'low' or omit the field.`)
+      }
       if (value === 'persistent' && (p !== P.OpenAIResponses ||
         (model !== undefined && !isOpenAIAstra(p, model)))) {
         return error(Messages.openai.persistentReasoningUnsupported())

@@ -4,6 +4,7 @@ import { GeminiBackend } from "./gemini"
 import { OpenAIBackend } from "./openai"
 import { OpenAIResponsesBackend } from "./openai-responses"
 import { LLMProvider } from "../types/provider"
+import { getBackend } from "./util"
 
 function asyncIterableFrom<T>(items: T[]) {
   return {
@@ -12,6 +13,17 @@ function asyncIterableFrom<T>(items: T[]) {
     }
   }
 }
+
+test.each([
+  { provider: LLMProvider.Anthropic, model: "claude-sonnet-5-5" },
+  { provider: LLMProvider.AnthropicBedrock, model: "us.anthropic.claude-sonnet-5-5" },
+  { provider: LLMProvider.OpenAIResponses, model: "gpt-6.2-sol" },
+  { provider: LLMProvider.Codex, model: "gpt-6.2-sol" },
+  { provider: LLMProvider.OpenAI, model: "gpt-5.4" },
+])("$provider defaults to $model", ({ provider, model }) => {
+  const backend = getBackend({ provider, name: "Assistant", prompt: "Hi" })
+  expect(backend.defaultModel).toBe(model)
+})
 
 describe("backend model listing", () => {
   test("Anthropic models.list supports async iteration", async () => {

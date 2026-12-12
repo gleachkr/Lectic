@@ -36,9 +36,9 @@ describe('provider-aware configuration', () => {
     const labels = items.map(i => i.label)
     expect(labels).not.toContain('temperature')
     expect(labels).not.toContain('verbosity')
-    expect(labels).toContain('thinking_budget')
+    expect(labels).not.toContain('thinking_budget')
     expect(items.find(i => i.label === 'max_tokens')?.documentation).toMatchObject({
-      value: expect.stringContaining('32,000'),
+      value: expect.stringContaining('128,000'),
     })
     expect(await complete(input.replace('|', 'ver|'))).toHaveLength(0)
     expect((await complete(doc('provider: openai\n  ver|'))).map(i => i.label))
@@ -57,6 +57,26 @@ describe('provider-aware configuration', () => {
     expect(await choices('openrouter', 'verbosity')).toEqual(['low', 'medium', 'high'])
     const items = await complete(doc('provider: gemini\n  upload_cache:|'))
     expect(items.map(i => i.textEdit?.newText)).toEqual([' true', ' false'])
+  })
+
+  test('checks thinking controls against defaults but respects model pins', async () => {
+    for (const provider of ['anthropic', 'anthropic/bedrock', 'openai', 'codex']) {
+      const other = provider.startsWith('anthropic') ? 'thinking_budget: 1024' : 'temperature: 0'
+      const input = doc(`provider: ${provider}\n  thinking_effort: |`)
+      const options = (await complete(input)).map(i => i.label)
+      expect(options).not.toContain('none')
+      expect(options).toContain('low')
+      const text = input.replace('|', `none\n  ${other}`)
+      const issues = await buildDiagnostics(remark().parse(text), text)
+      expect(issues.map(d => d.range.start.line).sort((a, b) => a - b)).toEqual([5, 6])
+      expect(issues.every(d => d.severity === DiagnosticSeverity.Error)).toBeTrue()
+    }
+    const pinned = doc('provider: anthropic\n  model: claude-sonnet-4-6\n  |')
+    expect((await complete(pinned)).map(i => i.label)).toContain('thinking_budget')
+    expect(await hover(pinned.replace('|', 'max_tokens: 100'), 'max_tokens')).toContain('32,000')
+    const chat = doc('provider: openai/chat\n  thinking_effort: |')
+    expect((await complete(chat)).map(i => i.label)).toContain('none')
+    expect(await hover(chat.replace('|', 'none'), 'name: A')).toContain('gpt-5.4` (default)')
   })
 
   test('uses inherited models by name rather than local array index', async () => {
@@ -234,9 +254,9 @@ interlocutors:
   max_tokens: 1234
   tools: [{kit: missing}]`)
     const summary = await hover(text, 'name: A')
-    expect(summary).toContain('us.anthropic.claude-sonnet-4-20250514-v1:0` (default)')
+    expect(summary).toContain('us.anthropic.claude-sonnet-5-5` (default)')
     expect(summary).toContain('Max output tokens: 1,234\n')
     expect(summary).toContain('unresolved kit')
-    expect(await hover(text, 'max_tokens')).toContain('32,000')
+    expect(await hover(text, 'max_tokens')).toContain('128,000')
   })
 })
