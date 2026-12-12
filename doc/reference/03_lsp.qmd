@@ -71,6 +71,12 @@ The LSP suggests completions as you type:
   kinds (`exec`, `sqlite`, `mcp_command`, `native`, etc.).
 
 Completions are case-insensitive and respect any prefix you've typed.
+Interlocutor fields and values reflect the merged configuration. For
+example, Gemini's `thinking_effort` suggestions stop at `high`, and
+`persistent` is available with `provider: openai` and
+`model: gpt-6.3-astra`. If the provider is unknown, the server keeps the
+full list. Suggestions reflect what Lectic can send, not a guarantee of
+support for a particular model or account.
 
 ### Diagnostics
 
@@ -79,6 +85,10 @@ The server catches errors before you run the file:
 - **YAML syntax errors**: Malformed frontmatter is flagged immediately.
 - **Missing required fields**: An interlocutor without a `name` or `prompt`
   triggers an error.
+- **Provider settings**: Settings that Lectic rejects (such as `verbosity`
+  on Gemini) are errors. Settings it ignores (such as `temperature` on
+  Anthropic) are warnings. If a local provider or model change conflicts
+  with an inherited setting, look for the diagnostic on the override.
 - **Unknown properties**: A typo like `promt` instead of `prompt` shows a
   warning.
 - **Duplicate names**: If you define two interlocutors or macros with the
@@ -115,6 +125,18 @@ fold label is displayed depends on the editor.
 
 Hover over elements to see documentation:
 
+- **Interlocutor fields**: Hover on a property such as `max_tokens` to
+  see its purpose, defaults and provider-specific constraints.
+- **Interlocutor names**: Hover on the value of `name:` or `agent:`, the
+  name in `:ask[Name]` or `:aside[Name]`, or a `:::Name` opener. The
+  summary shows the current provider, model, limits, configured controls,
+  tool and hook counts, and the source locations in merge order. It does
+  not reconstruct the settings used for a past reply.
+
+  The server resolves imports and expands kits without running `exec:`
+  sources, loading credentials, or starting tools. Tool counts are for
+  configured specifications, not tools discovered from running MCP
+  servers. Automatic provider selection uses the server's environment.
 - **Directives**: Hover on built-in directives to see what they do.
 - **Macros**: Hover on a macro directive to preview its expansion.
 - **Tool calls**: Hover on a `<tool-call>` block to see a summary.

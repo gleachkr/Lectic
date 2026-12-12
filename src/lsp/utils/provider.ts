@@ -1,64 +1,61 @@
-import type { LLMProvider } from "../../types/provider"
-import { getDefaultProvider, isLLMProvider } from "../../types/provider"
-import { mergedHeaderSpecForDocDetailed } from "../../parsing/parse"
-import { getValue, stringOf } from "../utils/yamlAst"
+import { DEFAULT_MODELS } from "../../backends/defaults"
+import { getDefaultProvider, isLLMProvider, type LLMProvider } from "../../types/provider"
 import { isObjectRecord } from "../../types/guards"
+import {
+  mergedHeaderSpecForDocDetailed, type HeaderMergeResult,
+} from "../../parsing/parse"
 
-/**
- * Compute the effective provider for a YAML path to a `model` field.
- * Uses the merged spec (system/workspace/header) but locates the
- * interlocutor by name using the local YAML AST to map indexes.
- */
-export async function effectiveProviderForPath(
-  docText: string,
-  docDir: string | undefined,
-  localDoc: unknown,
-  path: (string | number)[],
-): Promise<LLMProvider | null> {
-  try {
-    const mergeRes = await mergedHeaderSpecForDocDetailed(docText, docDir)
-    const spec = mergeRes.spec
+type Mapping = Record<string, unknown>
 
-    const root = isObjectRecord(spec) ? spec : {}
+export type ModelContext = {
+  provider?: LLMProvider
+  model?: string
+}
 
-    const toProv = (p: unknown): LLMProvider | null => {
-      if (isLLMProvider(p)) return p
-      try { return getDefaultProvider() } catch { return null }
-    }
-
-    if (path[0] === 'interlocutor') {
-      const inter = isObjectRecord(root['interlocutor'])
-        ? root['interlocutor']
-        : undefined
-      const p = inter?.['provider']
-      return toProv(p)
-    }
-
-    if (path[0] === 'interlocutors' && typeof path[1] === 'number') {
-      // Identify local name at the given index from local YAML AST
-      const list = getValue(localDoc, 'interlocutors')
-      const seq = (list as { items?: unknown })
-      const items = Array.isArray(seq?.items) ? seq.items as unknown[] : []
-      const it = items[path[1]]
-      const localName = stringOf(getValue(it, 'name'))
-
-      // Find merged entry by name and return its provider
-      const mergedArr = Array.isArray(root['interlocutors'])
-        ? (root['interlocutors'] as unknown[])
-        : []
-      let fromMerged: unknown = undefined
-      if (typeof localName === 'string') {
-        for (const m of mergedArr) {
-          if (isObjectRecord(m) && typeof m['name'] === 'string' && m['name'] === localName) {
-            fromMerged = m['provider']
-            break
-          }
-        }
-      }
-      return toProv(fromMerged)
-    }
-  } catch {
-    // fall through
+export function modelContext(fields: Mapping): ModelContext {
+  const configured = fields['provider']
+  let provider: LLMProvider | undefined
+  if (isLLMProvider(configured)) provider = configured
+  else if (configured === undefined) {
+    try { provider = getDefaultProvider() } catch { /* no key in LSP env */ }
   }
-  try { return getDefaultProvider() } catch { return null }
+  const model = fields['model']
+  return {
+    provider,
+    model: typeof model === 'string' ? model
+      : provider && model === undefined ? DEFAULT_MODELS[provider] : undefined,
+  }
+}
+
+// Normalization has already merged the matching list entry into the
+// singular speaker. LecticHeader uses that speaker even for agent targets.
+export function speakerNamed(spec: unknown, name: string): Mapping | undefined {
+  if (!isObjectRecord(spec)) return
+  const single = spec['interlocutor']
+  if (isObjectRecord(single) && single['name'] === name) return single
+  const list = spec['interlocutors']
+  if (Array.isArray(list)) {
+    return list.find((item: unknown) => isObjectRecord(item) && item['name'] === name)
+  }
+}
+
+// A local list index is not necessarily the merged list index.
+export function speakerAtPath(merge: HeaderMergeResult, path: (string | number)[]) {
+  const doc = merge.sources.find(s => s.source === 'document')?.parsed
+  if (!isObjectRecord(doc)) return
+  const list = doc['interlocutors']
+  const local: unknown = path[0] === 'interlocutor' ? doc['interlocutor']
+    : Array.isArray(list) && typeof path[1] === 'number' ? list[path[1]] : undefined
+  if (!isObjectRecord(local)) return
+  const name = local['name']
+  const fields = typeof name === 'string' ? speakerNamed(merge.spec, name)
+    : path[0] === 'interlocutor' && isObjectRecord(merge.spec)
+      ? merge.spec['interlocutor'] : undefined
+  return { local, fields: isObjectRecord(fields) ? fields : local }
+}
+
+// Incomplete use: references can prevent normalization while typing.
+export async function inspectHeader(text: string, dir?: string) {
+  try { return await mergedHeaderSpecForDocDetailed(text, dir) }
+  catch { return undefined }
 }

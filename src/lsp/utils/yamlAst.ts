@@ -32,12 +32,13 @@ export function parseYaml(text: string) {
 export function nodeAbsRange(
   text: string,
   node: unknown,
-  baseOffset: number
+  baseOffset: number,
+  includeTrivia = true,
 ): Range | null {
   const r = isObjectRecord(node) ? node["range"] : undefined
   if (Array.isArray(r) && typeof r[0] === 'number' && typeof r[2] === 'number') {
     const start = baseOffset + r[0]
-    const end = baseOffset + r[2]
+    const end = baseOffset + (!includeTrivia && typeof r[1] === 'number' ? r[1] : r[2])
     return LspRange.create(offsetToPosition(text, start), offsetToPosition(text, end))
   }
   const c = isObjectRecord(node) && isObjectRecord(node["cstNode"]) 

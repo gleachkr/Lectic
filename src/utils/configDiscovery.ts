@@ -36,6 +36,8 @@ export type ResolvedConfigSource = {
   id: string
   path?: string
   text: string
+  // Keep original source locations when local: rewriting reflows YAML.
+  originalText?: string
   parsed: unknown | null
 }
 
@@ -387,6 +389,7 @@ export async function resolveConfigChain(
       id,
       path: id,
       text: resolvedText,
+      ...(resolvedText !== text && { originalText: text }),
       parsed,
     })
   }
@@ -494,6 +497,7 @@ export async function resolveConfigChain(
       source: "document",
       id,
       text: resolvedText,
+      ...(resolvedText !== docYaml && { originalText: docYaml }),
       parsed,
     })
   }

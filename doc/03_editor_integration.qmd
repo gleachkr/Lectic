@@ -27,8 +27,9 @@ makes editing `.lec` files much more pleasant:
   duplicate names before you run the file.
 - **Folding** for tool-call blocks. Tool output can be verbose; folding
   keeps the conversation readable.
-- **Hover information** showing what a directive does or what a macro
-  expands to.
+- **Hover information** for directives, macros and configuration. Hover on
+  an interlocutor field for its meaning and defaults, or on the speaker's
+  name to see the effective settings and where they came from.
 - **Go to definition** for macros, kits, and interlocutors defined in
   config files.
 

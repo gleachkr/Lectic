@@ -1001,7 +1001,7 @@ describe("completions (unit)", () => {
   })
 
   test("suggests thinking_effort values", async () => {
-    const text = `---\ninterlocutor:\n  name: A\n  prompt: hi\n  thinking_effort: \n---\n`
+    const text = `---\ninterlocutor:\n  name: A\n  prompt: hi\n  provider: openai\n  model: gpt-6.3-astra\n  thinking_effort: \n---\n`
     const lines = text.split(/\r?\n/)
     const line = lines.findIndex(l => l.includes('thinking_effort:'))
     const char = lines[line].length
@@ -1030,6 +1030,7 @@ describe("completions (unit)", () => {
       "interlocutor:",
       "  name: A",
       "  prompt: hi",
+      "  provider: openai",
       "  verbosity: ",
       "---",
       "",
@@ -1056,6 +1057,7 @@ describe("completions (unit)", () => {
       "interlocutor:",
       "  name: A",
       "  prompt: hi",
+      "  provider: openai",
       "  service_tier: ",
       "---",
       "",

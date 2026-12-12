@@ -143,7 +143,7 @@ export async function buildDefinitionIndex(
       : localHeader?.uri
 
     if (!uri) continue
-    addEntries(uri, extractNamesFromConfigYaml(source.text))
+    addEntries(uri, extractNamesFromConfigYaml(source.originalText ?? source.text))
   }
 
   const getInterlocutor = (name: string): Location | null => {

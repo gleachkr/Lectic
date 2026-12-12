@@ -8,9 +8,7 @@ import { OpenAIResponsesBackend } from "../backends/openai-responses"
 import { CodexBackend } from "../backends/codex"
 import { CodexAuth } from "../auth/codex"
 import { buildHeaderRangeIndex } from "./yamlRanges"
-import { getYaml } from "../parsing/parse"
-import { parseYaml, getValue, stringOf } from "./utils/yamlAst"
-import { effectiveProviderForPath } from "./utils/provider"
+import { inspectHeader, modelContext, speakerAtPath } from "./utils/provider"
 
 // Simple background model registry with change listeners.
 class ModelRegistry {
@@ -145,40 +143,28 @@ export async function computeModelDiagnostics(
   const diags: Diagnostic[] = []
   const header = buildHeaderRangeIndex(docText)
   if (!header) return diags
-  const yamlText = getYaml(docText) ?? ''
-  const localDoc = parseYaml(yamlText).contents as unknown
-
   // Collect model fields in local header
   const modelFields = header.fieldRanges.filter(fr => {
     const last = fr.path[fr.path.length - 1]
     return last === 'model'
   })
 
+  if (!modelFields.length) return diags
+  const merge = await inspectHeader(docText, docDir)
+  if (!merge) return diags
   for (const f of modelFields) {
-    const prov = await effectiveProviderForPath(docText, docDir, localDoc, f.path)
+    const speaker = speakerAtPath(merge, f.path)
+    if (!speaker) continue
+    const modelName = speaker.local['model']
+    if (typeof modelName !== 'string' || !modelName.trim()) continue
+    const { provider: prov, model } = modelContext(speaker.fields)
+    if (model !== modelName) continue
     if (!prov) continue
     if (!ENUMERABLE_PROVIDERS.has(prov)) continue
 
     const models = modelRegistry.get(prov)
     // Only warn on failures; silent while loading and on success
     if (models === undefined) continue
-
-    // Read model value from local header using YAML AST helpers
-    let modelName: string | undefined
-    try {
-      if (f.path[0] === 'interlocutor') {
-        const it = getValue(localDoc, 'interlocutor')
-        modelName = stringOf(getValue(it, 'model'))
-      } else if (f.path[0] === 'interlocutors' && typeof f.path[1] === 'number') {
-        const list = getValue(localDoc, 'interlocutors')
-        const seq = (list as { items?: unknown })
-        const arr = Array.isArray(seq?.items) ? (seq.items as unknown[]) : []
-        const it = arr[f.path[1]]
-        modelName = stringOf(getValue(it, 'model'))
-      }
-    } catch { /* ignore */ }
-
-    if (!modelName || modelName.trim().length === 0) continue
 
     if (!models.includes(modelName)) {
       diags.push({

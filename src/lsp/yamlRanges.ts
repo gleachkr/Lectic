@@ -10,7 +10,12 @@ function findHeaderMatch(text: string): RegExpExecArray | null {
 }
 
 
-export type YamlPathRange = { path: (string | number)[], range: Range }
+export type YamlPathRange = {
+  path: (string | number)[]
+  range: Range
+  // Only direct interlocutor properties carry a key range.
+  keyRange?: Range
+}
 
 type UseTargetRange = {
   kind: "hook" | "env" | "sandbox"
@@ -59,9 +64,11 @@ export function buildHeaderRangeIndex(docText: string): HeaderRangeIndex | null 
 
   const root = doc.contents
 
-  function pushField(path: (string | number)[], node: unknown) {
-    const r = nodeAbsRange(docText, node, contentStart)
-    if (r) fieldRanges.push({ path, range: r })
+  function pushField(path: (string | number)[], node: unknown, key?: unknown) {
+    const r = nodeAbsRange(docText, node, contentStart, !key)
+    if (!r) return
+    const keyRange = key ? nodeAbsRange(docText, key, contentStart) : null
+    fieldRanges.push({ path, range: r, ...(keyRange ? { keyRange } : {}) })
   }
 
   const pushIf = (map: unknown, key: string, path: (string | number)[]) => {
@@ -189,7 +196,7 @@ export function buildHeaderRangeIndex(docText: string): HeaderRangeIndex | null 
         indexUseRef(valueNode, 'env', [...basePath, key])
       }
 
-      pushField([...basePath, key], valueNode)
+      pushField([...basePath, key], valueNode, keyNode)
     })
 
     if (toolsVal !== undefined) {

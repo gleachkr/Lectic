@@ -27,12 +27,10 @@ import { modelRegistry } from "./models"
 import { isObjectRecord } from "../types/guards"
 import { inRange } from "./utils/range"
 import { startsWithCI } from "./utils/text"
-import { effectiveProviderForPath } from "./utils/provider"
-import { LLMProvider } from "../types/provider"
-import { INTERLOCUTOR_KEYS } from "./interlocutorFields"
-import { THINKING_EFFORTS } from "../types/thinkingEffort"
-import { VERBOSITIES } from "../types/verbosity"
-import { SERVICE_TIERS } from "../types/serviceTier"
+import { inspectHeader, modelContext, speakerAtPath } from "./utils/provider"
+import {
+  FIELD_VALUES, INTERLOCUTOR_KEYS, fieldDocs, fieldProblem, fieldValues, isField,
+} from "./interlocutorFields"
 import {
   DIRECTIVE_DOCS,
   formatKitDocsMarkdown,
@@ -54,7 +52,7 @@ const TOOL_KINDS: Array<{ key: string, detail: string, sort: string }> = [
 
 const NATIVE_SUPPORTED = ['search', 'code']
 
-const INTERLOCUTOR_FIELD_ITEMS: Array<{ key: string, detail: string, sort: string }> =
+const INTERLOCUTOR_FIELD_ITEMS =
   INTERLOCUTOR_KEYS.map((key, idx) => ({
     key,
     detail: 'Interlocutor property',
@@ -165,117 +163,32 @@ export async function computeCompletions(
     const yamlRoot = parsedDoc.contents as unknown
     const insideHeaderRange = inRange(pos, header.headerFullRange)
 
-    // Model value suggestions for active provider
-    const modelHit = header.fieldRanges.find(fr => {
-      const last = fr.path[fr.path.length - 1]
-      if (last !== 'model') return false
-      return inRange(pos, fr.range)
-    })
-    if (modelHit) {
-      const provider = await effectiveProviderForPath(
-        docText,
-        docDir,
-        yamlRoot,
-        modelHit.path,
-      )
-
-      if (provider) {
-        const models = modelRegistry.get(provider) ?? []
-        const { prefixLc, range } = computeValueEdit(lineText, pos)
-        // A completion triggered at `model:` needs a YAML space separator.
-        const needsSpace = /^\s*(?:-\s+)?model\s*:$/.test(
-          lineText.slice(0, range.start.character),
-        )
-        for (const m of models) {
-          if (prefixLc && !startsWithCI(m, prefixLc)) continue
-          items.push({
-            label: m,
-            kind: CompletionItemKind.Value,
-            detail: `model (${provider})`,
-            insertTextFormat: InsertTextFormat.PlainText,
-            textEdit: { range, newText: needsSpace ? ` ${m}` : m },
-          })
-        }
-        return items
-      }
+    const contextFor = async (path: (string | number)[], text = docText) => {
+      const merge = await inspectHeader(text, docDir)
+      const speaker = merge && speakerAtPath(merge, path)
+      return speaker ? modelContext(speaker.fields) : {}
     }
 
-    // Provider value suggestions
-    const providerHit = header.fieldRanges.find(fr => {
-      const last = fr.path[fr.path.length - 1]
-      return last === 'provider' && inRange(pos, fr.range)
-    })
-    if (providerHit) {
+    // Only direct speaker fields have a keyRange. Do not complete nested
+    // tool settings, schema properties or environment variables here.
+    const hit = header.fieldRanges.find(f => f.keyRange &&
+      f.keyRange.start.line === pos.line && inRange(pos, f.range))
+    const key = hit?.path.at(-1)
+    if (hit && isField(key) && (key === 'model' || FIELD_VALUES[key])) {
+      const ctx = await contextFor(hit.path)
+      const choices = key === 'model'
+        ? ctx.provider && modelRegistry.get(ctx.provider)
+        : fieldValues(ctx, key)
       const { prefixLc, range } = computeValueEdit(lineText, pos)
-      const providers = Object.values(LLMProvider)
-      for (const p of providers) {
-        if (prefixLc && !startsWithCI(p, prefixLc)) continue
+      const needsSpace = lineText.slice(0, range.start.character).endsWith(':')
+      for (const label of choices ?? []) {
+        if (prefixLc && !startsWithCI(label, prefixLc)) continue
         items.push({
-          label: p,
+          label,
           kind: CompletionItemKind.Value,
-          detail: 'Provider',
+          detail: ctx.provider && key !== 'provider' ? `${key} (${ctx.provider})` : key,
           insertTextFormat: InsertTextFormat.PlainText,
-          textEdit: { range, newText: p },
-        })
-      }
-      return items
-    }
-
-    // Thinking effort suggestions
-    const thinkingEffortHit = header.fieldRanges.find(fr => {
-      const last = fr.path[fr.path.length - 1]
-      return last === 'thinking_effort' && inRange(pos, fr.range)
-    })
-    if (thinkingEffortHit) {
-      const { prefixLc, range } = computeValueEdit(lineText, pos)
-      for (const v of THINKING_EFFORTS) {
-        if (prefixLc && !startsWithCI(v, prefixLc)) continue
-        items.push({
-          label: v,
-          kind: CompletionItemKind.Value,
-          detail: 'Thinking Effort',
-          insertTextFormat: InsertTextFormat.PlainText,
-          textEdit: { range, newText: v },
-        })
-      }
-      return items
-    }
-
-    // Verbosity suggestions
-    const verbosityHit = header.fieldRanges.find(fr => {
-      const last = fr.path[fr.path.length - 1]
-      return last === 'verbosity' && inRange(pos, fr.range)
-    })
-    if (verbosityHit) {
-      const { prefixLc, range } = computeValueEdit(lineText, pos)
-      for (const v of VERBOSITIES) {
-        if (prefixLc && !startsWithCI(v, prefixLc)) continue
-        items.push({
-          label: v,
-          kind: CompletionItemKind.Value,
-          detail: 'Verbosity',
-          insertTextFormat: InsertTextFormat.PlainText,
-          textEdit: { range, newText: v },
-        })
-      }
-      return items
-    }
-
-    // Service tier suggestions
-    const serviceTierHit = header.fieldRanges.find(fr => {
-      const last = fr.path[fr.path.length - 1]
-      return last === 'service_tier' && inRange(pos, fr.range)
-    })
-    if (serviceTierHit) {
-      const { prefixLc, range } = computeValueEdit(lineText, pos)
-      for (const v of SERVICE_TIERS) {
-        if (prefixLc && !startsWithCI(v, prefixLc)) continue
-        items.push({
-          label: v,
-          kind: CompletionItemKind.Value,
-          detail: 'Service Tier',
-          insertTextFormat: InsertTextFormat.PlainText,
-          textEdit: { range, newText: v },
+          textEdit: { range, newText: needsSpace ? ` ${label}` : label },
         })
       }
       return items
@@ -506,13 +419,20 @@ export async function computeCompletions(
           { line: pos.line, character: pos.character },
         )
 
+        // A partially typed key without a colon isn't valid YAML yet.
+        // Remove just that line for resolution, retaining imports and names.
+        const ctx = await contextFor(interMapping.path,
+          keyPrefixRaw && !lineText.includes(':')
+            ? allLines.with(pos.line, '').join('\n') : docText)
         for (const f of INTERLOCUTOR_FIELD_ITEMS) {
+          if (fieldProblem(ctx, f.key)) continue
           if (seenKeys.has(f.key)) continue
           if (keyPrefixLc && !f.key.toLowerCase().startsWith(keyPrefixLc)) continue
           items.push({
             label: f.key,
             kind: CompletionItemKind.Property,
             detail: f.detail,
+            documentation: { kind: MarkupKind.Markdown, value: fieldDocs(f.key, ctx) },
             sortText: f.sort,
             insertTextFormat: InsertTextFormat.PlainText,
             textEdit: {

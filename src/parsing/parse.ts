@@ -7,6 +7,7 @@ import { nodeRaw, nodeContentRaw } from "./markdown"
 import remarkDirective from "remark-directive"
 import {
   type ConfigResolutionIssue,
+  type ResolvedConfigSource,
   resolveConfigChain,
 } from "../utils/configDiscovery"
 import { mergeValues } from "../utils/merge"
@@ -57,6 +58,7 @@ export type MergeIssue = ConfigResolutionIssue
 export type HeaderMergeResult = {
     spec: unknown
     errors: MergeIssue[]
+    sources: ResolvedConfigSource[]
 }
 
 export async function mergedHeaderSpecForDocDetailed(
@@ -79,7 +81,7 @@ export async function mergedHeaderSpecForDocDetailed(
 
     const spec = LecticHeader.normalizeMergedSpec(merged)
 
-    return { spec, errors: issues }
+    return { spec, errors: issues, sources }
 }
 
 export async function parseLectic(raw: string, include : (string | null)[]) : Promise<Lectic> {

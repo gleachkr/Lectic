@@ -6,7 +6,9 @@ import { offsetToPosition, positionToOffset } from "./positions"
 import { mergedHeaderSpecForDocDetailed } from "../parsing/parse"
 import { isLecticHeaderSpec } from "../types/lectic"
 import { buildMacroIndex, previewMacro } from "./macroIndex"
-import { buildHeaderRangeIndex } from "./yamlRanges"
+import { buildHeaderRangeIndex, type HeaderRangeIndex } from "./yamlRanges"
+import { configHover, speakerHover } from "./configHover"
+import { inspectHeader } from "./utils/provider"
 import { inRange } from "./utils/range"
 import { normalizeUrl, readHeadPreview, pathExists, hasGlobChars } from "./utils/path"
 import {
@@ -40,8 +42,8 @@ export async function computeHover(
   if (dctx && dctx.key) {
     // Macros are invoked as :name[] or :name[args].
     {
-      const specRes = await mergedHeaderSpecForDocDetailed(docText, docDir)
-      if (isLecticHeaderSpec(specRes.spec)) {
+      const specRes = await inspectHeader(docText, docDir)
+      if (specRes && isLecticHeaderSpec(specRes.spec)) {
         const macros = buildMacroIndex(specRes.spec)
 
         const found = macros.find(
@@ -57,6 +59,11 @@ export async function computeHover(
           }
         }
       }
+      if (specRes && dctx.insideBrackets && (dctx.key === 'ask' || dctx.key === 'aside')) {
+        const hover = speakerHover(specRes, dctx.innerText.trim(),
+          LspRange.create(dctx.innerStart, dctx.innerEnd))
+        if (hover) return hover
+      }
     }
 
     const info = directiveDocFor(dctx.key)
@@ -71,9 +78,24 @@ export async function computeHover(
     }
   }
 
-  // 1.5) Kit hover for YAML header kit references and definitions
-  const kitHover = await kitYamlHover(docText, pos, docDir)
-  if (kitHover) return kitHover
+  // Only match an actual assistant opener, not an example in a code fence.
+  const offset = positionToOffset(docText, pos)
+  const block = bundle.blocks.find(b => b.kind === 'assistant' && b.name &&
+    offset >= b.absStart && offset <= b.absStart + 3 + b.name.length)
+  if (block?.name) {
+    const merge = await inspectHeader(docText, docDir)
+    if (merge) return speakerHover(merge, block.name, LspRange.create(
+      offsetToPosition(docText, block.absStart),
+      offsetToPosition(docText, block.absStart + 3 + block.name.length),
+    ))
+  }
+
+  const idx = buildHeaderRangeIndex(docText)
+  if (idx && inRange(pos, idx.headerFullRange)) {
+    const yamlHover = await kitYamlHover(docText, pos, docDir, idx)
+      ?? await configHover(docText, pos, docDir, idx)
+    if (yamlHover) return yamlHover
+  }
 
   // 2) Tool-call block hover: anywhere inside the call shows inputs
   //    and results (previews derived from serialized content only)
@@ -99,10 +121,9 @@ export async function computeHover(
 async function kitYamlHover(
   docText: string,
   pos: Position,
-  docDir: string | undefined
+  docDir: string | undefined,
+  idx: HeaderRangeIndex,
 ): Promise<Hover | null> {
-  const idx = buildHeaderRangeIndex(docText)
-  if (!idx) return null
 
   const refHit = idx.kitTargetRanges.find(kr => inRange(pos, kr.range))
   const defHit = idx.kitNameRanges.find(kn => inRange(pos, kn.range))

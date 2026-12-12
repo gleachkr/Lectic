@@ -149,10 +149,10 @@ export class LecticHeader {
         }
     }
 
-    private expandTools(tools: object[]): object[] {
+    static expandTools(tools: object[], kits: ToolKitSpec[]): object[] {
         const out: object[] = []
         const idx = new Map<string, ToolKitSpec>()
-        for (const b of this.kits) idx.set(b.name, b)
+        for (const b of kits) idx.set(b.name, b)
         const seen = new Set<string>()
         const expanded = new Set<string>()
         const expandOne = (spec: object) => {
@@ -200,7 +200,7 @@ export class LecticHeader {
         this.interlocutor.active_hooks = (this.interlocutor.hooks ?? []).map(h => new Hook(h))
 
         const toolSpecs = Array.isArray(this.interlocutor.tools)
-          ? this.expandTools(this.interlocutor.tools)
+          ? LecticHeader.expandTools(this.interlocutor.tools, this.kits)
           : []
 
         for (const spec of toolSpecs) {

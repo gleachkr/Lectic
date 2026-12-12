@@ -7,11 +7,12 @@ import {
   Range as LspRange,
   Position as LspPosition,
 } from "vscode-languageserver/node"
-import { mergedHeaderSpecForDocDetailed, getYaml, type MergeIssue } from "../parsing/parse"
+import { mergedHeaderSpecForDocDetailed, type MergeIssue } from "../parsing/parse"
 import { directivesFromAst, nodeContentRaw, referencesFromAst, nodeRaw } from "../parsing/markdown"
 import { buildHeaderRangeIndex, type HeaderRangeIndex } from "./yamlRanges"
 import { validateHeaderShape } from "./headerValidate"
-import * as YAML from "yaml"
+import { fieldProblem, INTERLOCUTOR_KEYS } from "./interlocutorFields"
+import { modelContext, speakerAtPath } from "./utils/provider"
 import { offsetToPosition } from "./positions"
 import { findUrlRangeInNodeRaw } from "./linkTargets"
 import { expandEnv } from "../utils/replace"
@@ -159,14 +160,6 @@ function sanitizeHeaderLike(v: unknown): HeaderLike {
   }
   return out
 }
-
-// Parse the local YAML header (unmerged) for precise path→range mapping
-function parseLocalHeader(docText: string): unknown {
-  const localYaml = getYaml(docText) ?? ""
-  const parsed = YAML.parse(localYaml)
-  return (parsed && typeof parsed === "object") ? parsed : {}
-}
-
 
 // Map non-throwing header issues to LSP diagnostics with precise ranges
 function mapHeaderIssues(
@@ -469,45 +462,51 @@ export async function buildDiagnostics(
   diags.push(...localInterDupDiags, ...localMacroDupDiags)
 
   // 2) Targeted field diagnostics from local YAML, filtered by merged spec
-  const localSpec = parseLocalHeader(docText)
   const mergeRes = await mergedHeaderSpecForDocDetailed(docText, docDir)
+  const localSpec = mergeRes.sources.find(s => s.source === 'document')?.parsed ?? {}
   const mergedSpec = sanitizeHeaderLike(mergeRes.spec)
   // 2a) Surface parse/merge errors from each source
   diags.push(...mapMergeErrorsToDiagnostics(mergeRes.errors, headerRange))
 
   const issues = validateHeaderShape(localSpec)
     .filter(issue => {
-      // Suppress missing-prompt errors when the effective merged spec
-      // provides a prompt from lower-precedence config.
-      if (issue.code !== "interlocutor.prompt.missing") return true
-      const p = issue.path
-      if (p[0] === "interlocutor") {
-        const mergedPrompt = mergedSpec?.interlocutor?.prompt
-        return !(typeof mergedPrompt === "string")
-      }
-      if (p.length >= 3 && p[0] === "interlocutors" && typeof p[1] === "number") {
-        const idx = p[1]
-        const localArray = isObjectRecord(localSpec) ? localSpec["interlocutors"] : undefined
-        const localName = Array.isArray(localArray) && 
-                          isObjectRecord(localArray[idx]) && 
-                          typeof localArray[idx]["name"] === "string" 
-                              ? localArray[idx]["name"]
-                              : undefined
-        const mergedList = mergedSpec?.interlocutors
-        if (typeof localName === "string") {
-          if (Array.isArray(mergedList)) {
-            const merged = mergedList.find(it => typeof it?.name === "string" && it.name === localName)
-            if (merged && typeof merged.prompt === "string") return false
-          }
-          const mi = mergedSpec?.interlocutor
-          if (mi && typeof mi.name === "string" && mi.name === localName && typeof mi.prompt === "string") {
-            return false
-          }
-        }
-      }
-      return true
+      // Required fields may be inherited from lower-precedence config.
+      if (issue.code !== 'interlocutor.prompt.missing' &&
+          issue.code !== 'interlocutor.name.missing') return true
+      const speaker = speakerAtPath(mergeRes, issue.path)
+      const key = issue.code === 'interlocutor.prompt.missing' ? 'prompt' : 'name'
+      return typeof speaker?.fields[key] !== 'string'
     })
   diags.push(...mapHeaderIssues(issues, headerIndex, headerRange))
+
+  // Group local ranges by the effective speaker. A local provider or model
+  // override can invalidate a setting inherited from another file.
+  const speakers = new Map<Record<string, unknown>, Map<string, LspRangeT>>()
+  for (const { path, keyRange, range } of headerIndex?.fieldRanges ?? []) {
+    const key = path.at(-1)
+    if (!keyRange || typeof key !== 'string') continue
+    const speaker = speakerAtPath(mergeRes, path)
+    if (!speaker || speaker.local[key] !== speaker.fields[key]) continue
+    const ranges = speakers.get(speaker.fields) ?? new Map<string, LspRangeT>()
+    ranges.set(key, range)
+    speakers.set(speaker.fields, ranges)
+  }
+  for (const [fields, ranges] of speakers) {
+    const ctx = modelContext(fields)
+    for (const key of INTERLOCUTOR_KEYS) {
+      if (!(key in fields)) continue
+      const problem = fieldProblem(ctx, key, fields[key])
+      if (!problem) continue
+      const local = ranges.get(key)
+      const range = local ?? ranges.get('provider') ?? ranges.get('model') ?? ranges.get('name')
+      if (!range || (local && diags.some(d => d.range === local))) continue
+      diags.push({
+        range, source: 'lectic',
+        message: local ? problem.message : `Inherited ${key}: ${problem.message}`,
+        severity: problem.severity === 'error' ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning,
+      })
+    }
+  }
 
   // 3) Coarse missing-interlocutor check on merged spec
   if (!hasAnyInterlocutor(mergedSpec)) {
