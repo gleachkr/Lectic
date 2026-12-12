@@ -1,3 +1,4 @@
+import { LARGE_FILE_BYTES, type PendingFile } from "./pending-file"
 import { type OpenAI } from "openai"
 import { type MessageAttachmentPart } from "../types/attachment"
 
@@ -5,14 +6,16 @@ import { type MessageAttachmentPart } from "../types/attachment"
 // request. A reset can discard parsed history without uploading its media.
 export type MediaUpload = {
   type: "media_upload"
-  kind: "audio" | "video"
   mime: string
   filename: string
   bytes: Uint8Array
-}
+} & (
+  | { kind: "audio"; canInline: boolean }
+  | { kind: "video"; canInline: false }
+)
 
 export type ResponsesUserPart =
-  OpenAI.Responses.ResponseUserInputContent | MediaUpload
+  OpenAI.Responses.ResponseUserInputContent | MediaUpload | PendingFile
 
 export type ResponsesInputItem = OpenAI.Responses.ResponseInputItem | {
   type: "user_message_with_uploads"
@@ -22,7 +25,8 @@ export type ResponsesInputItem = OpenAI.Responses.ResponseInputItem | {
 export function responsesUserMessage(
   content: ResponsesUserPart[],
 ): ResponsesInputItem {
-  if (content.every((part) => part.type !== "media_upload")) {
+  if (content.every((part) => part.type !== "media_upload" &&
+      part.type !== "pending_file")) {
     return { role: "user", content }
   }
   return { type: "user_message_with_uploads", content }
@@ -61,7 +65,9 @@ export function astraMediaPart(
   if (audio) {
     const [mediaType, extension] = audio
     const prefix = `data:${mediaType};base64,`
-    if (prefix.length + 4 * Math.ceil(bytes.byteLength / 3) <= 50 * MIB) {
+    const canInline = prefix.length + 4 * Math.ceil(bytes.byteLength / 3)
+      <= 50 * MIB
+    if (canInline && bytes.byteLength < LARGE_FILE_BYTES) {
       return {
         type: "input_audio",
         audio_url: prefix + bytes.toBase64(),
@@ -75,7 +81,7 @@ export function astraMediaPart(
     }
     return {
       type: "media_upload", kind: "audio", bytes, mime: mediaType,
-      filename: `audio.${extension}`,
+      filename: `audio.${extension}`, canInline,
     }
   }
   if (mime.startsWith("video/")) {
@@ -84,7 +90,7 @@ export function astraMediaPart(
       (/^[a-z0-9]+$/.test(subtype) ? subtype : "video")
     return {
       type: "media_upload", kind: "video", bytes, mime,
-      filename: `video.${extension}`,
+      filename: `video.${extension}`, canInline: false,
     }
   }
   return null

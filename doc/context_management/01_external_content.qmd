@@ -46,16 +46,62 @@ What interrupted the speaker? [Recording](./interview.mp3)
 What changes around 0:15? [Video](./demo.mp4)
 ```
 
-Lectic normally sends audio inline. It uploads larger audio files and videos
-through OpenAI's Files API and enables OpenAI's `video_read` tool when a
-video is in context. Lectic reuses uploads during the current generation and
-tries to delete them when it ends. The uploads expire after one hour if
-cleanup fails, or 25 hours with `thinking_effort: persistent` so the files
-remain available through its 24-hour deadline. Audio clips are limited to
-20 minutes; see OpenAI's
-[audio limits](https://developers.openai.com/api/docs/guides/audio-understanding#formats-and-limits)
+Lectic sends small audio clips inline. It uploads larger audio files and
+videos through OpenAI's Files API and enables OpenAI's `video_read` tool
+when a video is in context. Audio clips are limited to 20 minutes; see
+OpenAI's [audio limits](https://developers.openai.com/api/docs/guides/audio-understanding#formats-and-limits)
 for size and per-request limits. Astra media support uses the public
 Responses API, not `provider: codex` or `provider: openai/chat`.
+
+### Reusing uploads across turns {#upload-cache}
+
+Lectic caches uploads **by default**. For example, if you ask several
+questions about a large PDF, Lectic sends its file ID instead of uploading
+it again each turn. This saves bandwidth, not model input charges.
+
+The cutoff is **1 MiB** per attachment, measured after any PDF page
+selection. Only formats already supported by the selected provider qualify:
+
+- **OpenAI Responses** (`openai`): PDFs, images and plain text. GPT-6.3
+  Astra also caches large audio and videos of any size. Uploads expire one
+  hour after creation, or 25 hours with `thinking_effort: persistent`.
+  Lectic reserves the full 24-hour deadline before reusing a persistent
+  upload.
+- **OpenAI Chat** (`openai/chat`): PDFs only, with a one-hour expiry.
+- **Anthropic** (`anthropic`): PDFs, images and plain text, with a one-hour
+  expiry. The [Files API](https://platform.claude.com/docs/en/build-with-claude/files)
+  makes files available across the Anthropic workspace and is **not**
+  eligible for zero data retention. Bedrock keeps sending files inline.
+- **Gemini Developer API** (`gemini`): PDFs, images, plain text, and audio
+  and video of any size. Gemini's [Files API](https://ai.google.dev/gemini-api/docs/files)
+  retains uploads for 48 hours.
+
+To avoid retaining new uploads across turns, set `upload_cache: false`
+on the interlocutor in `lectic.yaml` or the `.lec` header:
+
+```yaml
+interlocutor:
+  name: Assistant
+  prompt: Help me review this document.
+  provider: anthropic
+  upload_cache: false
+```
+
+With caching off, Lectic sends attachments inline except when Astra
+requires an upload (videos and audio too large to inline). Lectic tries
+to delete those uploads at the end of generation. This setting is separate
+from Anthropic's `nocache`, which controls prompt caching.
+
+Lectic still reads the attachment on each turn. It matches the bytes and
+media type across conversations using the same provider endpoint and
+credentials. It checks the file with the provider before reuse and uploads
+again if the file is missing or close to expiry. Reuse does not extend
+expiry.
+
+The local cache under `$LECTIC_CACHE/uploads/` contains only hashes, file
+IDs and expiry times. You can remove it without editing the conversation.
+Clearing it or turning caching off does **not** delete existing uploads
+from the provider.
 
 ### URI Schemes
 

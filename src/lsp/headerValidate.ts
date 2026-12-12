@@ -231,6 +231,15 @@ export function validateHeaderShape(spec: unknown): Issue[] {
       })
     }
 
+    if ("upload_cache" in raw && typeof raw["upload_cache"] !== "boolean") {
+      issues.push({
+        code: "interlocutor.upload_cache.type",
+        message: Messages.interlocutor.uploadCacheType(nameVal),
+        path: [...pathBase, "upload_cache"],
+        severity: "error"
+      })
+    }
+
     // thinking_budget
     if ("thinking_budget" in raw && !Number.isInteger(raw["thinking_budget"])) {
       issues.push({

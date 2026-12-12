@@ -83,6 +83,7 @@ async function lectic(body: string, model?: string, persistent = false) {
 interlocutor:
   name: Assistant
   prompt: Help.
+  upload_cache: false
 ${model ? `  model: ${model}\n` : ""}${persistent ? "  thinking_effort: persistent\n" : ""}---
 
 ${body}

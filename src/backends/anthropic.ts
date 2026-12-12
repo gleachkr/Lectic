@@ -1,4 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk"
+import { anthropicFile } from "./anthropic-files"
+import {
+  isFileMime, LARGE_FILE_BYTES, pendingFile, type PendingFile, prepareFiles,
+} from "./pending-file"
 import { AnthropicBedrock } from "@anthropic-ai/bedrock-sdk"
 import type { Message } from "../types/message"
 import type { Lectic, HasModel } from "../types/lectic"
@@ -16,7 +20,6 @@ import { Logger } from "../logging/logger"
 import {
   systemPrompt,
   wrapForeignAssistantMessage,
-  pdfFragment,
   collectAttachmentPartsFromCalls,
   gatherMessageAttachmentParts,
   isAttachmentMime,
@@ -133,56 +136,48 @@ export async function* anthropicStreamChunks(
   }
 }
 
-async function partToContent(part: MessageAttachmentPart) {
-  const media_type = part.mimetype
-  let bytes = part.bytes
-  if (!(media_type && bytes)) return null
+type Block = Anthropic.Messages.ContentBlockParam
+type UserBlock = Block | PendingFile
+type MessageParam = Anthropic.Messages.MessageParam |
+  { role: "user"; content: UserBlock[] }
 
-  switch (media_type) {
+function fileBlock({ mime, bytes, title }: PendingFile, id?: string): Block {
+  switch (mime) {
     case "image/gif":
     case "image/jpeg":
     case "image/webp":
     case "image/png":
       return {
         type: "image",
-        source: {
-          type: "base64",
-          media_type,
-          data: Buffer.from(bytes).toString("base64"),
+        source: id ? { type: "file", file_id: id } : {
+          type: "base64", media_type: mime, data: bytes.toBase64(),
         },
-      } as const
-
-    case "application/pdf":
-      if (part.fragmentParams) {
-        bytes = await pdfFragment(bytes, part.fragmentParams)
       }
-      return {
-        type: "document",
-        title: part.title,
-        source: {
-          type: "base64",
-          media_type: "application/pdf",
-          data: Buffer.from(bytes).toString("base64"),
-        },
-      } as const
-
+    case "application/pdf":
     case "text/plain":
       return {
-        type: "document",
-        title: part.title,
-        source: {
-          type: "text",
-          media_type: "text/plain",
-          data: Buffer.from(bytes).toString(),
-        },
-      } as const
-
-    default:
-      return {
-        type: "text",
-        text: `<error>Media type ${media_type} is not supported.</error>`,
-      } as const
+        type: "document", title,
+        source: id ? { type: "file", file_id: id } : mime === "text/plain"
+          ? { type: "text", media_type: mime, data: Buffer.from(bytes).toString() }
+          : { type: "base64", media_type: mime, data: bytes.toBase64() },
+      }
   }
+}
+
+async function partToContent(
+  part: MessageAttachmentPart,
+): Promise<UserBlock | null> {
+  const mime = part.mimetype
+  if (!mime) return null
+  if (!isFileMime(mime)) {
+    return {
+      type: "text",
+      text: `<error>Media type ${mime} is not supported.</error>`,
+    }
+  }
+  const file = await pendingFile(part, mime)
+  if (file.bytes.byteLength >= LARGE_FILE_BYTES) return file
+  return fileBlock(file)
 }
 
 function updateCache(messages: Anthropic.Messages.MessageParam[]) {
@@ -262,11 +257,13 @@ function getTools(lectic: Lectic): Anthropic.Messages.ToolUnion[] {
 }
 
 export class AnthropicBackend extends Backend<
-  Anthropic.Messages.MessageParam,
+  MessageParam,
   Anthropic.Messages.Message
 > {
   provider = LLMProvider.Anthropic
   defaultModel = "claude-sonnet-4-6"
+  // The SDK snapshots custom auth and workspace headers when constructed.
+  private readonly customHeaders = process.env["ANTHROPIC_CUSTOM_HEADERS"]
   client: Anthropic | AnthropicBedrock
   apiKeyValue?: string
 
@@ -299,7 +296,7 @@ export class AnthropicBackend extends Backend<
     opt?: { inlineAttachments?: InlineAttachment[] }
   ) {
     if (msg.role === "assistant" && msg.name === lectic.header.interlocutor.name) {
-      const results: Anthropic.Messages.MessageParam[] = []
+      const results: MessageParam[] = []
       let reset = false
 
       const { interactions } = msg.parseAssistantContent()
@@ -311,7 +308,7 @@ export class AnthropicBackend extends Backend<
         }
 
         if (interaction.attachments.length > 0) {
-          const attContent: Anthropic.Messages.ContentBlockParam[] = []
+          const attContent: UserBlock[] = []
           for (const a of interaction.attachments) {
             if (isAttachmentMime(a.mimetype)) {
               const block = await partToContent(inlineAttachmentToPart(a))
@@ -327,8 +324,8 @@ export class AnthropicBackend extends Backend<
 
         if (resetsContext) continue
 
-        const modelParts: Anthropic.Messages.ContentBlockParam[] = []
-        const userParts: Anthropic.Messages.ContentBlockParam[] = []
+        const modelParts: Block[] = []
+        const userParts: UserBlock[] = []
 
         modelParts.push(...thoughtBlocksToAnthropicParts(interaction.thoughts))
 
@@ -391,7 +388,7 @@ export class AnthropicBackend extends Backend<
 
     const parts: MessageAttachmentPart[] = await gatherMessageAttachmentParts(msg)
 
-    const content: Anthropic.Messages.ContentBlockParam[] = [
+    const content: UserBlock[] = [
       {
         type: "text",
         text: msg.content || "…",
@@ -428,7 +425,7 @@ export class AnthropicBackend extends Backend<
   }
 
   protected async createCompletion(opt: {
-    messages: Anthropic.Messages.MessageParam[]
+    messages: MessageParam[]
     lectic: Lectic & HasModel
   }): Promise<BackendCompletion<Anthropic.Messages.Message>> {
     const { messages, lectic } = opt
@@ -455,7 +452,19 @@ export class AnthropicBackend extends Backend<
 
     const serviceTier = anthropicServiceTier(requestedTier)
 
-    if (!lectic.header.interlocutor.nocache) updateCache(messages)
+    const client = this.provider === LLMProvider.Anthropic &&
+      lectic.header.interlocutor.upload_cache !== false &&
+      this.client instanceof Anthropic ? this.client : undefined
+    const resolve = async (file: PendingFile) => {
+      const id = client && await anthropicFile(client, file, this.customHeaders)
+      return fileBlock(file, id)
+    }
+    const input: Anthropic.Messages.MessageParam[] = []
+    for (const message of messages) {
+      input.push(message.role === "user"
+        ? await prepareFiles(message, resolve) : message)
+    }
+    if (!lectic.header.interlocutor.nocache) updateCache(input)
 
     const model = lectic.header.interlocutor.model
 
@@ -473,13 +482,13 @@ export class AnthropicBackend extends Backend<
       output_config.effort = effort
     }
 
-    Logger.debug("anthropic - messages", messages)
+    Logger.debug("anthropic - messages", input)
 
     const stream = this.client.messages.stream({
       // The Messages API requires a cap, and thinking counts toward it.
       max_tokens: lectic.header.interlocutor.max_tokens ?? defaultMaxTokens(model),
       system: systemPrompt(lectic),
-      messages,
+      messages: input,
       model,
       tools: getTools(lectic),
       output_config,
@@ -529,7 +538,7 @@ export class AnthropicBackend extends Backend<
   }
 
   protected applyReset(
-    messages: Anthropic.Messages.MessageParam[],
+    messages: MessageParam[],
     resetAttachments: InlineAttachment[],
   ): void {
     messages.length = 0
@@ -543,7 +552,7 @@ export class AnthropicBackend extends Backend<
   }
 
   protected appendAssistantMessage(
-    messages: Anthropic.Messages.MessageParam[],
+    messages: MessageParam[],
     final: Anthropic.Messages.Message,
     _lectic: Lectic
   ): void {
@@ -560,7 +569,7 @@ export class AnthropicBackend extends Backend<
   }
 
   protected async appendToolResults(opt: {
-    messages: Anthropic.Messages.MessageParam[]
+    messages: MessageParam[]
     final: Anthropic.Messages.Message
     realized: ToolCall[]
     hookAttachments: InlineAttachment[]
@@ -568,7 +577,7 @@ export class AnthropicBackend extends Backend<
   }): Promise<void> {
     const { messages, realized, hookAttachments } = opt
 
-    const content: Anthropic.Messages.ContentBlockParam[] = realized.map(
+    const content: UserBlock[] = realized.map(
       (call: ToolCall) => {
         if (!call.id) {
           throw new Error("Missing tool call id for Anthropic tool_result")

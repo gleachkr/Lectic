@@ -179,6 +179,11 @@ An interlocutor object defines a single LLM "personality" or configuration.
 - `service_tier`: Optional processing-tier preference. One of `auto`,
   `default`, `standard`, `flex`, or `priority`. The exact mapping depends
   on the provider; see [Service-tier mappings](#service-tier-mappings).
+- `upload_cache`: Optional boolean, default `true`. Reuse expiring uploads
+  for supported large attachments on OpenAI Responses, OpenAI Chat, direct
+  Anthropic and the Gemini Developer API. Set to `false` to opt out. See
+  [Upload caching](../context_management/01_external_content.qmd#upload-cache)
+  for retention and privacy details.
 - `nocache`: Optional boolean. If `true`, disables prompt caching on the
   Anthropic provider. Defaults to `false`.
 

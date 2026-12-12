@@ -1,4 +1,8 @@
 import OpenAI from "openai"
+import {
+  LARGE_FILE_BYTES, pendingFile, type PendingFile, prepareFiles,
+} from "./pending-file"
+import { optionalOpenAIFile } from "./openai-files"
 import type { Message } from "../types/message"
 import type { HasModel, Lectic } from "../types/lectic"
 import type { BackendCompletion, BackendUsage, StreamChunk } from "../types/backend"
@@ -8,7 +12,6 @@ import { type MessageAttachmentPart } from "../types/attachment"
 import { Logger } from "../logging/logger"
 import {
   systemPrompt,
-  pdfFragment,
   collectAttachmentPartsFromCalls,
   gatherMessageAttachmentParts,
   isAttachmentMime,
@@ -69,11 +72,26 @@ function getTools(lectic: Lectic): OpenAI.Chat.Completions.ChatCompletionTool[] 
   return tools
 }
 
+type ContentPart = OpenAI.Chat.Completions.ChatCompletionContentPart
+type ChatPart = ContentPart | PendingFile
+type ChatMessage = OpenAI.Chat.Completions.ChatCompletionMessageParam |
+  { role: "user"; content: ChatPart[] }
+
+function inlinePDF({ title, bytes }: PendingFile): ContentPart {
+  return {
+    type: "file",
+    file: {
+      filename: title,
+      file_data: `data:application/pdf;base64,${bytes.toBase64()}`,
+    },
+  }
+}
+
 async function partToContent(
   part: MessageAttachmentPart
-): Promise<OpenAI.Chat.Completions.ChatCompletionContentPart | null> {
+): Promise<ChatPart | null> {
   const media_type = part.mimetype
-  let bytes = part.bytes
+  const bytes = part.bytes
   if (!(media_type && bytes)) return null
 
   switch (media_type) {
@@ -99,18 +117,10 @@ async function partToContent(
         },
       }
 
-    case "application/pdf":
-      if (part.fragmentParams) {
-        bytes = await pdfFragment(bytes, part.fragmentParams)
-      }
-      return {
-        type: "file",
-        file: {
-          filename: part.title,
-          file_data:
-            `data:${media_type};base64,${Buffer.from(bytes).toString("base64")}`,
-        },
-      } as const
+    case "application/pdf": {
+      const file = await pendingFile(part, media_type)
+      return file.bytes.byteLength >= LARGE_FILE_BYTES ? file : inlinePDF(file)
+    }
 
     case "text/plain":
       return {
@@ -136,7 +146,7 @@ function developerMessage(lectic: Lectic) {
 }
 
 export class OpenAIBackend extends Backend<
-  OpenAI.Chat.Completions.ChatCompletionMessageParam,
+  ChatMessage,
   OpenAI.Chat.Completions.ChatCompletion
 > {
   provider: LLMProvider
@@ -177,7 +187,7 @@ export class OpenAIBackend extends Backend<
     opt?: { inlineAttachments?: InlineAttachment[] }
   ) {
     if (msg.role === "assistant") {
-      let results: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = []
+      let results: ChatMessage[] = []
       let reset = false
 
       const { interactions } = msg.parseAssistantContent()
@@ -189,7 +199,7 @@ export class OpenAIBackend extends Backend<
         }
 
         if (interaction.attachments.length > 0) {
-          const attContent: OpenAI.Chat.Completions.ChatCompletionContentPart[] = []
+          const attContent: ChatPart[] = []
           for (const a of interaction.attachments) {
             if (isAttachmentMime(a.mimetype)) {
               const block = await partToContent(inlineAttachmentToPart(a))
@@ -259,7 +269,7 @@ export class OpenAIBackend extends Backend<
 
     const parts: MessageAttachmentPart[] = await gatherMessageAttachmentParts(msg)
 
-    const content: OpenAI.Chat.Completions.ChatCompletionContentPart[] = [
+    const content: ChatPart[] = [
       { type: "text", text: msg.content },
     ]
 
@@ -293,7 +303,7 @@ export class OpenAIBackend extends Backend<
   }
 
   protected async createCompletion(opt: {
-    messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]
+    messages: ChatMessage[]
     lectic: Lectic & HasModel
   }): Promise<BackendCompletion<OpenAI.Chat.Completions.ChatCompletion>> {
     const { messages, lectic } = opt
@@ -313,8 +323,6 @@ export class OpenAIBackend extends Backend<
         }
       : undefined
 
-    Logger.debug("openai - messages", messages)
-
     const supportsOpenAIControls =
       this.provider === LLMProvider.OpenAI ||
       this.provider === LLMProvider.OpenRouter
@@ -333,8 +341,22 @@ export class OpenAIBackend extends Backend<
       throw Error(Messages.interlocutor.serviceTierUnsupported(this.provider))
     }
 
+    // Chat Completions supports uploaded PDFs only. OpenRouter and Ollama
+    // also use this backend, but don't share OpenAI's Files API.
+    const cache = this.provider === LLMProvider.OpenAI &&
+      lectic.header.interlocutor.upload_cache !== false
+    const resolve = async (file: PendingFile): Promise<ContentPart> => {
+      const id = cache && await optionalOpenAIFile(this.client, file)
+      return id ? { type: "file", file: { file_id: id } } : inlinePDF(file)
+    }
+    const input: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = []
+    for (const message of messages) {
+      input.push(message.role === "user"
+        ? await prepareFiles(message, resolve) : message)
+    }
+    Logger.debug("openai - messages", input)
     const stream = this.client.chat.completions.stream({
-      messages: [developerMessage(lectic), ...messages],
+      messages: [developerMessage(lectic), ...input],
       model,
       temperature: lectic.header.interlocutor.temperature,
       max_completion_tokens: lectic.header.interlocutor.max_tokens,
@@ -387,7 +409,7 @@ export class OpenAIBackend extends Backend<
   }
 
   protected applyReset(
-    messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+    messages: ChatMessage[],
     resetAttachments: InlineAttachment[],
   ) {
     messages.length = 0
@@ -398,7 +420,7 @@ export class OpenAIBackend extends Backend<
   }
 
   protected appendAssistantMessage(
-    messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+    messages: ChatMessage[],
     final: OpenAI.Chat.Completions.ChatCompletion,
     lectic: Lectic
   ) {
@@ -427,7 +449,7 @@ export class OpenAIBackend extends Backend<
   }
 
   protected async appendToolResults(opt: {
-    messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]
+    messages: ChatMessage[]
     final: OpenAI.Chat.Completions.ChatCompletion
     realized: ToolCall[]
     hookAttachments: InlineAttachment[]

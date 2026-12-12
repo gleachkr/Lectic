@@ -51,7 +51,14 @@ This formatting must be applied to all of your responses.
 
 }
 
-export async function pdfFragment(
+export async function attachmentBytes(part: MessageAttachmentPart) {
+    if (part.mimetype === "application/pdf" && part.fragmentParams) {
+        return pdfFragment(part.bytes, part.fragmentParams)
+    }
+    return part.bytes
+}
+
+async function pdfFragment(
     bytes : Uint8Array<ArrayBufferLike>,
     fragment : URLSearchParams) : Promise<Uint8Array<ArrayBufferLike>> {
         let startPage = 1
@@ -84,7 +91,8 @@ export async function pdfFragment(
             (_, i) => startPage - 1 + i
         )
         const origPDF= await PDFDocument.load(bytes)
-        const newPDF = await PDFDocument.create()
+        // Creation timestamps would change the upload digest on every turn.
+        const newPDF = await PDFDocument.create({ updateMetadata: false })
         const pages = await newPDF.copyPages(origPDF, range)
         pages.forEach(page => newPDF.addPage(page))
         return newPDF.save()

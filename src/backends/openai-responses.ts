@@ -1,4 +1,4 @@
-import OpenAI, { toFile } from "openai"
+import OpenAI from "openai"
 import type { Message } from "../types/message"
 import type { HasModel, Lectic } from "../types/lectic"
 import type { BackendCompletion, BackendUsage, StreamChunk } from "../types/backend"
@@ -10,7 +10,6 @@ import { Messages } from "../constants/messages"
 import {
   systemPrompt,
   wrapForeignAssistantMessage,
-  pdfFragment,
   collectAttachmentPartsFromCalls,
   gatherMessageAttachmentParts,
   isAttachmentMime,
@@ -33,6 +32,10 @@ import {
   type ResponsesInputItem,
   type ResponsesUserPart,
 } from "./openai-media"
+import {
+  isFileMime, LARGE_FILE_BYTES, pendingFile, type PendingFile,
+} from "./pending-file"
+import { openAIFile, optionalOpenAIFile } from "./openai-files"
 
 const WEBSOCKET_STREAM_MAX_RETRIES = 5
 const WEBSOCKET_STREAM_RETRY_INITIAL_DELAY_MS = 200
@@ -244,55 +247,49 @@ function getTools(lectic: Lectic): OpenAI.Responses.Tool[] {
   return tools
 }
 
+function fileInput(
+  { mime, bytes, title }: PendingFile, id?: string,
+): OpenAI.Responses.ResponseUserInputContent {
+  if (id) {
+    return mime.startsWith("image/")
+      ? { type: "input_image", detail: "auto", file_id: id }
+      : { type: "input_file", file_id: id }
+  }
+  if (mime === "text/plain") {
+    return {
+      type: "input_text",
+      text: `<file title="${title}">${Buffer.from(bytes).toString()}</file>`,
+    }
+  }
+  const data = `data:${mime};base64,${bytes.toBase64()}`
+  return mime.startsWith("image/")
+    ? { type: "input_image", image_url: data, detail: "auto" }
+    : { type: "input_file", filename: title, file_data: data }
+}
+
 async function partToContent(
   part: MessageAttachmentPart,
   astraMedia: boolean,
 ): Promise<ResponsesUserPart | null> {
-  const media_type = part.mimetype
-  let bytes = part.bytes
-  if (!(media_type && bytes)) return null
-
+  const mime = part.mimetype
+  if (!mime) return null
   if (astraMedia) {
     const media = astraMediaPart(part)
     if (media) return media
   }
-
-  switch (media_type) {
-    case "image/gif":
-    case "image/jpeg":
-    case "image/webp":
-    case "image/png":
-      return {
-        type: "input_image",
-        image_url:
-          `data:${media_type};base64,${Buffer.from(bytes).toString("base64")}`,
-        detail: "auto",
-      } as const
-
-    case "audio/mp3":
-    case "audio/mpeg":
-    case "application/pdf":
-      if (part.fragmentParams) {
-        bytes = await pdfFragment(bytes, part.fragmentParams)
-      }
-      return {
-        type: "input_file",
-        filename: part.title,
-        file_data:
-          `data:${media_type};base64,${Buffer.from(bytes).toString("base64")}`,
-      } as const
-
-    case "text/plain":
-      return {
-        type: "input_text",
-        text: `<file title="${part.title}">${Buffer.from(bytes).toString()}</file>`,
-      } as const
-
-    default:
-      return {
-        type: "input_text",
-        text: `<error>Media type ${media_type} is not supported.</error>`,
-      }
+  if (isFileMime(mime)) {
+    const file = await pendingFile(part, mime)
+    return file.bytes.byteLength >= LARGE_FILE_BYTES ? file : fileInput(file)
+  }
+  if (mime === "audio/mp3" || mime === "audio/mpeg") {
+    return {
+      type: "input_file", filename: part.title,
+      file_data: `data:${mime};base64,${part.bytes.toBase64()}`,
+    }
+  }
+  return {
+    type: "input_text",
+    text: `<error>Media type ${mime} is not supported.</error>`,
   }
 }
 
@@ -501,6 +498,7 @@ export class OpenAIResponsesBackend extends Backend<
   private async prepareInput(
     messages: ResponsesInputItem[],
     persistent: boolean,
+    cache: boolean,
   ): Promise<OpenAI.Responses.ResponseInput> {
     const input: OpenAI.Responses.ResponseInput = []
     for (const [i, message] of messages.entries()) {
@@ -511,21 +509,33 @@ export class OpenAIResponsesBackend extends Backend<
 
       const content: OpenAI.Responses.ResponseUserInputContent[] = []
       for (const part of message.content) {
-        if (part.type !== "media_upload") {
+        if (part.type !== "pending_file" && part.type !== "media_upload") {
           content.push(part)
           continue
         }
-        const { id } = await this.client.files.create({
-          file: await toFile(part.bytes, part.filename, { type: part.mime }),
-          purpose: "user_data",
-          // Persistent turns can reference the file for up to 24 hours.
-          expires_after: {
-            anchor: "created_at", seconds: persistent ? 25 * 3_600 : 3_600,
-          },
-        })
-        const ids = this.uploads.get(messages) ?? []
-        ids.push(id)
-        this.uploads.set(messages, ids)
+        if (part.type === "pending_file" || part.canInline) {
+          const id = cache
+            ? await optionalOpenAIFile(this.client, part, persistent)
+            : undefined
+          if (part.type === "pending_file") {
+            content.push(fileInput(part, id))
+          } else {
+            content.push(id ? { type: "input_audio", file_id: id } : {
+              type: "input_audio",
+              audio_url: `data:${part.mime};base64,${part.bytes.toBase64()}`,
+            })
+          }
+          continue
+        }
+        const { id, shared } = await openAIFile(
+          this.client, part, persistent, cache,
+        )
+        // Never delete a shared file another generation may be using.
+        if (!shared) {
+          const ids = this.uploads.get(messages) ?? []
+          ids.push(id)
+          this.uploads.set(messages, ids)
+        }
         content.push(part.kind === "video"
           ? { type: "input_video_reference", execution: "server", file_id: id }
           : { type: "input_audio", file_id: id })
@@ -582,7 +592,9 @@ export class OpenAIResponsesBackend extends Backend<
       throw Error(Messages.openai.persistentReasoningUnsupported())
     }
 
-    const input = await this.prepareInput(messages, persistent)
+    const cache = this.provider === LLMProvider.OpenAIResponses &&
+      lectic.header.interlocutor.upload_cache !== false
+    const input = await this.prepareInput(messages, persistent, cache)
     const tools = getTools(lectic)
     if (persistent) tools.push({ type: "clock" })
     if (input.some((item) => "role" in item && item.role === "user" &&

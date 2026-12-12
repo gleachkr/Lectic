@@ -25,6 +25,7 @@ export type Interlocutor = {
     max_tokens? : number
     max_tool_use? : number
     nocache? : boolean
+    upload_cache?: boolean
     hooks? : HookSpec[]
     active_hooks?: Hook[]
     thinking_budget?: number
@@ -71,6 +72,9 @@ export function validateInterlocutor(raw : unknown) : raw is InterlocutorSpec {
     if (("nocache" in raw) && typeof raw.nocache!== "boolean") {
         throw Error(Messages.interlocutor.nocacheType(raw.name))
     } 
+    if ("upload_cache" in raw && typeof raw.upload_cache !== "boolean") {
+        throw Error(Messages.interlocutor.uploadCacheType(raw.name))
+    }
     if (("thinking_budget" in raw) && !Number.isInteger(raw.thinking_budget)) {
         throw Error(Messages.interlocutor.thinkingBudgetType(raw.name))
     } 

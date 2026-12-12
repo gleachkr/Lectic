@@ -23,6 +23,8 @@ export const Messages = {
       `The max_tool_use for ${name} wasn't well-formed, it needs to be a number.`,
     nocacheType: (name: string) =>
       `The nocache option for ${name} wasn't well-formed, it needs to be a boolean.`,
+    uploadCacheType: (name: string) =>
+      `The upload_cache option for ${name} needs to be a boolean.`,
     temperatureType: (name: string) =>
       `The temperature for ${name} wasn't well-formed, it needs to be a number.`,
     temperatureRange: (name: string) =>

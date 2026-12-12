@@ -9,6 +9,10 @@ for a tag and publish them on the corresponding GitHub Release.
 
 ### Added
 
+- Expiring uploads for supported large attachments are reused by default
+  on OpenAI Responses, OpenAI Chat, direct Anthropic and the Gemini
+  Developer API. Set `upload_cache: false` to opt out. Anthropic Files
+  are workspace-visible and not eligible for zero data retention.
 - `thinking_effort: persistent` for GPT-6.3 Astra on OpenAI Responses.
 - Audio and video attachments for GPT-6.3 Astra on OpenAI Responses.
 - `--format jsonl` for machine-readable generation events and a parsed final

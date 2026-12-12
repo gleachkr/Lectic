@@ -56,6 +56,27 @@ describe("header field diagnostics", () => {
     expect(d!.range.start.line).toBe(idx)
   })
 
+  test("upload_cache requires an explicit boolean", async () => {
+    const text = `---
+interlocutors:
+  - name: A
+    prompt: p
+    upload_cache: true
+  - name: B
+    prompt: p
+    upload_cache: "false"
+---
+Body
+`
+    const ast = remark().use(remarkDirective).parse(text)
+    const diags = await buildDiagnostics(ast, text, undefined)
+    const issues = diags.filter(d =>
+      typeof d.message === "string" && d.message.includes("upload_cache"))
+    expect(issues).toHaveLength(1)
+    expect(issues[0].message).toContain("B needs to be a boolean")
+    expect(issues[0].range.start.line).toBe(7)
+  })
+
   test("accepts xhigh, max, and persistent thinking efforts", async () => {
     const text = [
       "---",

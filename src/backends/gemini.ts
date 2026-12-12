@@ -1,13 +1,15 @@
-import type { Candidate, Content, ContentListUnion, Model, Pager, Part } from "@google/genai"
+import type { Candidate, Model, Pager, Part } from "@google/genai"
 import type * as Gemini from "@google/genai"
 import {
   type FunctionResponse,
   GenerateContentResponse,
-  GoogleGenAI,
   ServiceTier as GeminiServiceTier,
   ThinkingLevel,
   type FunctionCall,
 } from "@google/genai"
+import {
+  GeminiClient, type GeminiMessage, type GeminiPart, prepareGeminiMessages,
+} from "./gemini-media"
 import type { Message } from "../types/message"
 import type { HasModel, Lectic } from "../types/lectic"
 import type { BackendCompletion, BackendUsage, StreamChunk } from "../types/backend"
@@ -18,7 +20,7 @@ import { Logger } from "../logging/logger"
 import {
   systemPrompt,
   wrapForeignAssistantMessage,
-  pdfFragment,
+  attachmentBytes,
   collectAttachmentPartsFromCalls,
   gatherMessageAttachmentParts,
   isAttachmentMime,
@@ -106,9 +108,9 @@ function consolidateText(response: GenerateContentResponse) {
 
 async function getResult(
   lectic: Lectic,
-  client: GoogleGenAI,
+  client: GeminiClient,
   model: string,
-  messages: ContentListUnion
+  messages: GeminiMessage[],
 ) {
   if (lectic.header.interlocutor.verbosity) {
     throw Error(Messages.interlocutor.verbosityUnsupported("gemini"))
@@ -161,9 +163,13 @@ async function getResult(
 
   const output_schema = lectic.header.interlocutor.output_schema
 
+  const contents = await prepareGeminiMessages(
+    messages, client, lectic.header.interlocutor.upload_cache !== false,
+  )
+  Logger.debug("gemini - messages", contents)
   return client.models.generateContentStream({
     model: lectic.header.interlocutor.model ?? model,
-    contents: messages,
+    contents,
     config: {
       systemInstruction: systemPrompt(lectic),
       tools: [
@@ -325,18 +331,13 @@ function thoughtBlocksToGeminiParts(
   return parts
 }
 
-async function partToContent(part: MessageAttachmentPart): Promise<Part | null> {
+async function partToContent(
+  part: MessageAttachmentPart,
+): Promise<GeminiPart | null> {
   const media_type = part.mimetype
-  let bytes = part.bytes
-  if (!(media_type && bytes)) return null
+  if (!media_type) return null
 
   switch (media_type) {
-    case "image/gif":
-    case "image/jpeg":
-    case "image/webp":
-    case "image/heic":
-    case "image/heif":
-    case "image/png":
     case "video/mp4":
     case "video/mpeg":
     case "video/mov":
@@ -354,24 +355,17 @@ async function partToContent(part: MessageAttachmentPart): Promise<Part | null> 
     case "audio/aac":
     case "audio/ogg":
     case "audio/flac":
+    case "image/gif":
+    case "image/jpeg":
+    case "image/webp":
+    case "image/heic":
+    case "image/heif":
+    case "image/png":
     case "text/plain":
-      return {
-        inlineData: {
-          mimeType: media_type,
-          data: Buffer.from(bytes).toString("base64"),
-        },
-      } as const
-
     case "application/pdf":
-      if (part.fragmentParams) {
-        bytes = await pdfFragment(bytes, part.fragmentParams)
-      }
       return {
-        inlineData: {
-          mimeType: media_type,
-          data: Buffer.from(bytes).toString("base64"),
-        },
-      } as const
+        media: { bytes: await attachmentBytes(part), mimeType: media_type },
+      }
 
     default:
       return {
@@ -380,16 +374,16 @@ async function partToContent(part: MessageAttachmentPart): Promise<Part | null> 
   }
 }
 
-export class GeminiBackend extends Backend<Content, GeminiFinal> {
+export class GeminiBackend extends Backend<GeminiMessage, GeminiFinal> {
   provider = LLMProvider.Gemini
   defaultModel = "gemini-flash-latest"
-  client: GoogleGenAI
+  client: GeminiClient
   apiKeyValue?: string
 
   constructor(apiKeyValue?: string) {
     super()
     this.apiKeyValue = apiKeyValue
-    this.client = new GoogleGenAI({
+    this.client = new GeminiClient({
       apiKey: apiKeyValue ?? (process.env["GEMINI_API_KEY"] || ""),
     })
   }
@@ -415,7 +409,7 @@ export class GeminiBackend extends Backend<Content, GeminiFinal> {
     opt?: { inlineAttachments?: InlineAttachment[] }
   ) {
     if (msg.role === "assistant" && msg.name === lectic.header.interlocutor.name) {
-      let results: Content[] = []
+      let results: GeminiMessage[] = []
       let reset = false
 
       const { interactions } = msg.parseAssistantContent()
@@ -427,7 +421,7 @@ export class GeminiBackend extends Backend<Content, GeminiFinal> {
         }
 
         if (interaction.attachments.length > 0) {
-          const attParts: Part[] = []
+          const attParts: GeminiPart[] = []
           for (const a of interaction.attachments) {
             if (isAttachmentMime(a.mimetype)) {
               const block = await partToContent(inlineAttachmentToPart(a))
@@ -444,7 +438,7 @@ export class GeminiBackend extends Backend<Content, GeminiFinal> {
         if (resetsContext) continue
 
         const modelParts: Part[] = []
-        const userParts: Part[] = []
+        const userParts: GeminiPart[] = []
 
         modelParts.push(...thoughtBlocksToGeminiParts(interaction.thoughts))
 
@@ -510,7 +504,7 @@ export class GeminiBackend extends Backend<Content, GeminiFinal> {
 
     const text = msg.content || "…"
 
-    const content: Part[] = [{ text }]
+    const content: GeminiPart[] = [{ text }]
 
     for (const part of parts) {
       try {
@@ -543,14 +537,12 @@ export class GeminiBackend extends Backend<Content, GeminiFinal> {
   }
 
   protected async createCompletion(opt: {
-    messages: Content[]
+    messages: GeminiMessage[]
     lectic: Lectic & HasModel
   }): Promise<BackendCompletion<GeminiFinal>> {
     const { messages, lectic } = opt
 
     const model = lectic.header.interlocutor.model
-
-    Logger.debug("gemini - messages", messages)
 
     const accumulatedResponse = new GenerateContentResponse()
     ensureCandidate0(accumulatedResponse)
@@ -597,7 +589,7 @@ export class GeminiBackend extends Backend<Content, GeminiFinal> {
   }
 
   protected applyReset(
-    messages: Content[],
+    messages: GeminiMessage[],
     resetAttachments: InlineAttachment[],
   ) {
     messages.length = 0
@@ -608,7 +600,7 @@ export class GeminiBackend extends Backend<Content, GeminiFinal> {
   }
 
   protected appendAssistantMessage(
-    messages: Content[],
+    messages: GeminiMessage[],
     final: GeminiFinal,
     _lectic: Lectic
   ) {
@@ -643,7 +635,7 @@ export class GeminiBackend extends Backend<Content, GeminiFinal> {
   }
 
   protected async appendToolResults(opt: {
-    messages: Content[]
+    messages: GeminiMessage[]
     final: GeminiFinal
     realized: ToolCall[]
     hookAttachments: InlineAttachment[]
@@ -659,7 +651,7 @@ export class GeminiBackend extends Backend<Content, GeminiFinal> {
         : { output: call.results.filter((r) => !isAttachmentMime(r.mimetype)) },
     }))
 
-    const userParts: Part[] = [
+    const userParts: GeminiPart[] = [
       ...functionResponses.map((response) => ({ functionResponse: response })),
       ...await collectAttachmentPartsFromCalls(realized, partToContent),
     ]

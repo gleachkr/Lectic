@@ -13,6 +13,7 @@ export const INTERLOCUTOR_KEYS = [
   "service_tier",
   "tools",
   "nocache",
+  "upload_cache",
   "hooks",
   "sandbox",
   "env",
