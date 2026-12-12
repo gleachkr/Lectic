@@ -1,3 +1,4 @@
+import { LLMProvider } from "../types/provider"
 import type { ServiceTier } from "../types/serviceTier"
 
 export type OpenAIServiceTier =
@@ -38,4 +39,9 @@ export function anthropicServiceTier(
     case "flex":
       return undefined
   }
+}
+
+// Codex shares the Responses backend, but not Astra's public endpoints.
+export function isOpenAIAstra(provider: LLMProvider, model: string): boolean {
+  return provider === LLMProvider.OpenAIResponses && model === "gpt-6.3-astra"
 }

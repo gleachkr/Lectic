@@ -25,7 +25,7 @@ import {
 import type { ToolCallEntry, ToolRegistry } from "../types/backend"
 import { openAIToolSchema, strictify } from "../types/openaiSchema.ts"
 import type { ThoughtBlock } from "../types/thought"
-import { codexServiceTier, openAIServiceTier } from "./modelControls"
+import { codexServiceTier, isOpenAIAstra, openAIServiceTier } from "./modelControls"
 import {
   astraMediaPart,
   responsesUserMessage,
@@ -333,10 +333,7 @@ export class OpenAIResponsesBackend extends Backend<
 
   private isOpenAIAstra(lectic: Lectic): boolean {
     const model = lectic.header.interlocutor.model ?? this.defaultModel
-    // Codex shares this backend, but doesn't use the public Responses and
-    // Files API endpoints documented for Astra's Responses features.
-    return this.provider === LLMProvider.OpenAIResponses &&
-      model === "gpt-6.3-astra"
+    return isOpenAIAstra(this.provider, model)
   }
 
   protected async handleMessage(

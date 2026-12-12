@@ -1,3 +1,4 @@
+import { DEFAULT_MAX_TOOL_USE } from "../backends/defaults"
 import { type Lectic, type HasModel } from "./lectic"
 import { type Message } from "./message"
 import { getActiveHooks, type Hook, type HookEvents } from "./hook"
@@ -813,7 +814,7 @@ export abstract class Backend<TMessage, TFinal> {
     const { messages, lectic } = opt
 
     const registry = lectic.header.interlocutor.registry ?? {}
-    const maxToolUse = lectic.header.interlocutor.max_tool_use ?? 10
+    const maxToolUse = lectic.header.interlocutor.max_tool_use ?? DEFAULT_MAX_TOOL_USE
 
     let loopCount = 0
     let finalPassCount = 0

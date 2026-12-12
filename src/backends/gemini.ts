@@ -1,3 +1,4 @@
+import { DEFAULT_MODELS } from "./defaults"
 import type { Candidate, Model, Pager, Part } from "@google/genai"
 import type * as Gemini from "@google/genai"
 import {
@@ -376,7 +377,7 @@ async function partToContent(
 
 export class GeminiBackend extends Backend<GeminiMessage, GeminiFinal> {
   provider = LLMProvider.Gemini
-  defaultModel = "gemini-flash-latest"
+  defaultModel = DEFAULT_MODELS[LLMProvider.Gemini]
   client: GeminiClient
   apiKeyValue?: string
 

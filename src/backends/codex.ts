@@ -1,3 +1,4 @@
+import { DEFAULT_MODELS } from "./defaults"
 import OpenAI from "openai"
 import { OpenAIResponsesBackend } from "./openai-responses"
 import { CodexAuth } from "../auth/codex"
@@ -53,7 +54,7 @@ export class CodexBackend extends OpenAIResponsesBackend {
     super({
       apiKeyEnv: "CODEX_ACCESS_TOKEN",
       provider: LLMProvider.Codex,
-      defaultModel: "gpt-5.4",
+      defaultModel: DEFAULT_MODELS[LLMProvider.Codex],
     })
     this.account = account
     this.auth = new CodexAuth(account)
