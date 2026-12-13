@@ -12,6 +12,14 @@ The release workflow now publishes tarballs with a stable scheme:
 - `lectic-vX.Y.Z-linux-x86_64.tar.gz`
 - `lectic-vX.Y.Z-linux-aarch64.tar.gz`
 
+Each tarball contains one executable named `lectic` at its root. Both the
+release builds and the installer smoke tests use the same packaging helper:
+
+```bash
+./extra/release/package-tarball.sh dist/lectic-aarch64 \
+  lectic-v0.0.4-darwin-aarch64.tar.gz
+```
+
 Linux AppImages are also published for direct Linux installs:
 
 - `lectic-vX.Y.Z-linux-x86_64.AppImage`
@@ -71,6 +79,15 @@ To push in one step:
 ```bash
 ./extra/release/release.sh 0.0.2 --push
 ```
+
+## Publication order
+
+CI stages build outputs as workflow artifacts. Once all builds succeed, it
+checks the four tarball layouts, both AppImages and the VS Code extension,
+then generates `SHA256SUMS` from those files. `gh release create` uploads
+the files to a draft before publishing, so `install.sh` keeps resolving
+`latest` to the previous release until the new one is complete. Homebrew
+and AUR updates run only after publication.
 
 ## CI integration settings
 

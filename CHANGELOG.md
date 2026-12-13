@@ -7,16 +7,45 @@ for a tag and publish them on the corresponding GitHub Release.
 
 ## v0.0.4 [Unreleased]
 
+### Upgrading from 0.0.3
+
+- **OpenAI:** Replace `provider: openai/chat` with `provider: openai` in
+  `.lec` files and `lectic.yaml`. `OPENAI_API_KEY` now selects the Responses
+  API, so custom `OPENAI_BASE_URL` endpoints must support `/responses`.
+  OpenRouter and Ollama still use Chat Completions.
+- **Default models:** If you don't pin `model`, Anthropic and Bedrock now
+  use Sonnet 5.5, and OpenAI and Codex use GPT-6.2 Sol. Remove
+  `thinking_effort: none` for both models, `thinking_budget` for Sonnet 5.5
+  and `temperature` for Sol. The LSP flags these settings.
+- **Scripts:** The deprecated output flags have been removed. Replace
+  `-s`/`--short` with `--format block`, `-S`/`--Short` with `--format raw`,
+  and `-q`/`--quiet` with `--format none`.
+- **Attachment privacy:** Lectic now reuses expiring uploads by default for
+  supported attachments on OpenAI Responses, direct Anthropic and the
+  Gemini Developer API. Anthropic Files are workspace-visible and not
+  eligible for zero data retention. Set `upload_cache: false` on the
+  interlocutor to opt out of reuse.
+
 ### Added
 
+- `lectic live` for voice conversations with OpenAI or Gemini. Delegate
+  tasks to your configured Lectic backend while you keep talking.
+- `lectic memory` for local, durable memories and searchable conversation
+  history, with a browser for reviewing saved entries.
 - Provider-aware completions, diagnostics, and field documentation for
   interlocutor settings. Hover on a speaker name to inspect the merged
   configuration, including tools, hooks, sandbox overrides, defaults
   and source locations.
-- Expiring uploads for supported large attachments are reused by default
-  on OpenAI Responses, direct Anthropic and the Gemini
-  Developer API. Set `upload_cache: false` to opt out. Anthropic Files
-  are workspace-visible and not eligible for zero data retention.
+- Nested folds for adjacent transcript blocks. Collapse a whole group or
+  inspect individual tool calls, attachments and thoughts.
+- `interlocutor.env` to share environment variables across hooks, tools
+  and configuration sources. `verbosity` and `service_tier` control answer
+  detail and processing priority on supported providers.
+- Optional `intent` descriptions for tool calls and configurable
+  `timeoutSeconds` for `exec` tools.
+- `--no-macros` to leave user directives unevaluated during generation and
+  `lectic parse --effective-header` to inspect the merged configuration
+  without running loaders. The merged header can contain secrets.
 - `thinking_effort: persistent` for GPT-6.3 Astra on OpenAI Responses.
 - Audio and video attachments for GPT-6.3 Astra on OpenAI Responses.
 - `--format jsonl` for machine-readable generation events and a parsed final
@@ -37,10 +66,9 @@ for a tag and publish them on the corresponding GitHub Release.
 
 ### Changed
 
-- Default models are now Sonnet 5.5 for Anthropic and Anthropic/Bedrock
-  and GPT-6.2 Sol for OpenAI and Codex. When upgrading without a pinned
-  model, remove `thinking_effort: none`, `thinking_budget` on Sonnet 5.5
-  and `temperature` on Sol. The LSP flags these settings.
+- Codex now streams over WebSockets with retries and HTTP fallback.
+- Migrated to the MCP v2 SDK. OAuth callbacks now time out after five
+  minutes, and credentials are separated by server, headers and issuer.
 - Hook execution now distinguishes `background` and `detached` modes, so
   best-effort detached hooks no longer block shutdown.
 - Mimetype detection for `:attach` output and content links is now
@@ -49,23 +77,22 @@ for a tag and publish them on the corresponding GitHub Release.
 
 ### Removed
 
-- `openai/chat`. Replace it with `provider: openai`. `OPENAI_API_KEY`
-  now selects the Responses API, so custom `OPENAI_BASE_URL` endpoints
-  must support `/responses`. OpenRouter and Ollama still use Chat
-  Completions.
 - The A2A server, client tool, monitor, configuration, and SDK dependency.
-- Deprecated CLI aliases `-s`/`--short`, `-S`/`--Short`, and `-q`/`--quiet`.
-  Use `--format block`, `--format raw`, and `--format none` instead.
 - Anthropic and Anthropic/Bedrock no longer send `temperature`. Existing
   configurations still load; the setting has no effect on these providers.
 
 ### Fixed
 
+- macOS release tarballs now contain `lectic` at the archive root, as
+  expected by Homebrew and the manual installation instructions.
+- New releases appear as `latest` only after all assets and checksums
+  have uploaded successfully.
+- Neovim no longer flashes folded block contents during streaming.
 - Editor plugin tests no longer send prompts to the invoking editor.
 - Reset hook output now replaces the triggering assistant response across
   providers and transcript replay instead of preserving that response after
   the replacement context.
-- Flaky Codex API handling.
+- Fixed Codex model discovery and handling of empty response fields.
 - Anthropic and Anthropic/Bedrock now use Claude Code’s model-based
   output-token defaults. A token-limit stop shows an error after any
   partial reply in transcript output, without changing the file when

@@ -70,10 +70,9 @@ jobs:
           fixture_dir="$RUNNER_TEMP/install-fixture"
           mkdir -p "$fixture_dir"
 
-          cp ./lectic "$fixture_dir/lectic"
-          chmod +x "$fixture_dir/lectic"
-          tar -C "$fixture_dir" -czf "$fixture_dir/$asset" lectic
-          rm "$fixture_dir/lectic"
+          ./extra/release/package-tarball.sh ./lectic "$fixture_dir/$asset"
+          # install.sh also accepts older names, but Homebrew needs `lectic`.
+          test "$(tar -tzf "$fixture_dir/$asset")" = lectic
 
           (
             cd "$fixture_dir"

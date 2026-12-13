@@ -6,11 +6,11 @@ on:
       - "v*.*.*"
 
 jobs:
-  create-release:
+  validate-release:
     runs-on: ubuntu-latest
 
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - name: Checkout
@@ -69,15 +69,16 @@ jobs:
 
           echo "path=$OUT" >> "$GITHUB_OUTPUT"
 
-      - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
+      - name: Stage release notes
+        uses: actions/upload-artifact@v4
         with:
-          body_path: ${{ steps.notes.outputs.path }}
-          generate_release_notes: false
-          fail_on_unmatched_files: false
+          name: release-notes
+          path: ${{ steps.notes.outputs.path }}
+          if-no-files-found: error
+          overwrite: true
 
   build-linux:
-    needs: create-release
+    needs: validate-release
 
     strategy:
       matrix:
@@ -90,7 +91,7 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - name: Checkout
@@ -173,12 +174,8 @@ jobs:
       - name: Build release tarball
         run: |
           set -euo pipefail
-          mkdir -p dist
-          cp ./lectic ./dist/lectic
-          chmod +x ./dist/lectic
-          tar -C ./dist -czf \
-            "lectic-${TAG_NAME}-linux-${ARCH}.tar.gz" \
-            lectic
+          ./extra/release/package-tarball.sh ./lectic \
+            "lectic-${TAG_NAME}-linux-${ARCH}.tar.gz"
 
       - name: Build AppImage
         run: |
@@ -186,20 +183,24 @@ jobs:
           nix build .#lectic-appimage -o appimage
           cp appimage "lectic-${TAG_NAME}-linux-${ARCH}.AppImage"
 
-      - name: Upload release assets
-        uses: softprops/action-gh-release@v2
+      - name: Stage Linux assets
+        uses: actions/upload-artifact@v4
         with:
-          files: |
+          name: release-linux-${{ matrix.arch }}
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          path: |
             lectic-*-linux-*.AppImage
             lectic-*-linux-*.tar.gz
 
   build-macos:
-    needs: create-release
+    needs: validate-release
 
     runs-on: macos-15
 
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - name: Checkout
@@ -220,37 +221,43 @@ jobs:
 
           mkdir -p dist
 
-          for target_arch in \
-            "bun-darwin-arm64:aarch64" \
-            "bun-darwin-x64:x86_64"
-          do
-            IFS=':' read -r TARGET ARCH <<< "$target_arch"
+          # Use matching official runtimes instead of Bun's automatic
+          # cross-compile download, which can fail during extraction.
+          bun_version="$(bun --version)"
+          for target_arch in "arm64:aarch64:aarch64" "x64:x64:x86_64"; do
+            IFS=':' read -r target npm_arch ARCH <<< "$target_arch"
+            runtime="$(npm pack --silent --ignore-scripts \
+              "@oven/bun-darwin-${npm_arch}@${bun_version}")"
+            tar -xzf "$runtime" -C dist package/bin/bun
 
             bun build \
               --compile \
-              --target "$TARGET" \
+              --target "bun-darwin-${target}" \
+              --compile-executable-path "$PWD/dist/package/bin/bun" \
               --outfile "dist/lectic-${ARCH}" \
               --define process.env.NODE_ENV="'production'" \
               src/main.ts src/lsp/parserWorker.ts
 
-            chmod +x "dist/lectic-${ARCH}"
-            tar -C dist -czf \
-              "lectic-${TAG_NAME}-darwin-${ARCH}.tar.gz" \
-              "lectic-${ARCH}"
+            ./extra/release/package-tarball.sh "dist/lectic-${ARCH}" \
+              "lectic-${TAG_NAME}-darwin-${ARCH}.tar.gz"
           done
 
-      - name: Upload release assets
-        uses: softprops/action-gh-release@v2
+      - name: Stage macOS assets
+        uses: actions/upload-artifact@v4
         with:
-          files: lectic-*-darwin-*.tar.gz
+          name: release-macos
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          path: lectic-*-darwin-*.tar.gz
 
   build-vsix:
-    needs: create-release
+    needs: validate-release
 
     runs-on: ubuntu-24.04
 
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - name: Checkout
@@ -265,53 +272,64 @@ jobs:
           npm install
           npm exec vsce package
 
-      - name: Upload release assets
-        uses: softprops/action-gh-release@v2
+      - name: Stage VS Code extension
+        uses: actions/upload-artifact@v4
         with:
-          files: extra/lectic.vscode/lectic-vscode*.vsix
+          name: release-vsix
+          if-no-files-found: error
+          overwrite: true
+          path: extra/lectic.vscode/lectic-vscode-*.vsix
 
-  checksums:
+  publish-release:
     needs: [build-linux, build-macos, build-vsix]
-
     runs-on: ubuntu-latest
 
     permissions:
       contents: write
 
     steps:
-      - name: Download release assets
+      - name: Collect release notes and assets
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Verify assets, generate checksums and publish
+        working-directory: release-assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
-          mkdir -p release-assets
-          gh release download "$TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --dir release-assets \
-            --pattern 'lectic-*.tar.gz' \
-            --pattern 'lectic-*.AppImage' \
-            --pattern 'lectic-vscode*.vsix'
+          tag="$GITHUB_REF_NAME"
+          assets=(
+            "lectic-${tag}-"{darwin,linux}-{aarch64,x86_64}.tar.gz
+            "lectic-${tag}-linux-"{aarch64,x86_64}.AppImage
+            lectic-vscode-*.vsix
+          )
+          for asset in "${assets[@]}"; do
+            if [[ ! -s "$asset" ]]; then
+              echo "Missing or empty release asset: $asset" >&2
+              exit 1
+            fi
+            if [[ "$asset" == *.tar.gz ]]; then
+              contents="$(tar -tzf "$asset")"
+              if [[ "$contents" != lectic ]]; then
+                echo "Expected only lectic in $asset, got: $contents" >&2
+                exit 1
+              fi
+            fi
+          done
+          sha256sum "${assets[@]}" > SHA256SUMS
 
-      - name: Generate checksums
-        run: |
-          set -euo pipefail
-          cd release-assets
-          LC_ALL=C ls -1 | sort | xargs sha256sum > SHA256SUMS
-
-      - name: Upload checksums
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
-          gh release upload "$TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --clobber \
-            release-assets/SHA256SUMS
+          # With file arguments gh uploads to a draft, then publishes it
+          # only after every upload succeeds. Keep latest usable throughout.
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "$tag" --notes-file release-notes.md \
+            "${assets[@]}" SHA256SUMS
 
   publish-homebrew:
-    needs: checksums
+    needs: publish-release
 
     if: ${{ vars.HOMEBREW_TAP_REPO != '' }}
 
@@ -385,7 +403,7 @@ jobs:
           git push
 
   publish-aur:
-    needs: checksums
+    needs: publish-release
 
     runs-on: ubuntu-latest
 
