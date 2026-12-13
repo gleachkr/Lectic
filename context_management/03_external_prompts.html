@@ -81,7 +81,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-7897a982fb2bf72e5ce8d0c39ca7a929.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-062162996dd106a7065e301ada5132b1.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "sidebar",
   "copy-button": false,
@@ -508,7 +508,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <ul>
 <li><code>file:</code> and <code>exec:</code> resolve relative paths and run commands in the current working directory of the lectic process (the directory from which you invoked the command). If you used <code>-f</code>, note that the working directory does not automatically switch to the <code>.lec</code> file’s directory for these expansions. Use absolute paths or <code>cd</code> if you need a different base.</li>
 <li><code>local:</code> is the exception: it is resolved relative to the config source file where it appears, then rewritten to an absolute path.</li>
-<li>Standard Lectic environment variables are provided, including <code>LECTIC_CONFIG</code>, <code>LECTIC_DATA</code>, <code>LECTIC_CACHE</code>, <code>LECTIC_STATE</code>, <code>LECTIC_TEMP</code>, and <code>LECTIC_FILE</code> (when using <code>-f</code>). Your shell environment is also passed through. Sources associated with an interlocutor also inherit its <code>env</code> map.</li>
+<li>Standard Lectic environment variables are provided, including <code>LECTIC_CONFIG</code>, <code>LECTIC_DATA</code>, <code>LECTIC_CACHE</code>, <code>LECTIC_STATE</code>, <code>LECTIC_TEMP</code>, and <code>LECTIC_FILE</code> (with <code>-f</code> or <code>--stdin-file</code>). Your shell environment is also passed through. Sources associated with an interlocutor also inherit its <code>env</code> map.</li>
 <li>Macro expansions can inject additional variables into <code>exec:</code> via directive attributes. See the <a href="../automation/01_macros.html">Macros guide</a> for details.</li>
 </ul>
 </section>

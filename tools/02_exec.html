@@ -81,7 +81,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-7897a982fb2bf72e5ce8d0c39ca7a929.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-062162996dd106a7065e301ada5132b1.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "sidebar",
   "copy-button": false,
@@ -482,12 +482,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </ul>
 <section id="working-directory-and-files" class="level3">
 <h3 class="anchored" data-anchor-id="working-directory-and-files">Working directory and files</h3>
-<p>The current working directory for <code>exec</code> is:</p>
-<ul>
-<li>If you run with <code>-f</code>: the directory containing the <code>.lec</code> file.</li>
-<li>Otherwise: the directory from which you invoked the <code>lectic</code> command.</li>
-</ul>
-<p>This means relative paths in your commands and scripts resolve relative to that directory. Temporary scripts are written into the same working directory.</p>
+<p><code>exec</code> runs in the directory from which you invoked <code>lectic</code>. Neither <code>-f</code> nor <code>--stdin-file</code> changes it. Neovim and VS Code start Lectic in the document’s directory for file-backed buffers. Relative paths in your commands and scripts resolve from the working directory, and temporary scripts are written there.</p>
 </section>
 <section id="stdout-stderr-and-exit-codes" class="level3">
 <h3 class="anchored" data-anchor-id="stdout-stderr-and-exit-codes">Stdout, stderr, and exit codes</h3>
@@ -547,7 +542,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>When Lectic runs your command or script, it sets the following environment variables in addition to any you configure via the <code>env</code> field:</p>
 <ul>
 <li><code>LECTIC_INTERLOCUTOR</code>: Name of the interlocutor who invoked the tool. Useful for maintaining per-interlocutor state (e.g., separate scratch directories or memory stores).</li>
-<li><code>LECTIC_FILE</code>: Path to the active <code>.lec</code> file (if using <code>-f</code>).</li>
+<li><code>LECTIC_FILE</code>: Absolute document path with <code>-f</code> or <code>--stdin-file</code>. The file may not exist yet or may lack unsaved edits.</li>
 <li><code>LECTIC_CONFIG</code>: Lectic configuration directory.</li>
 <li><code>LECTIC_DATA</code>: Lectic data directory.</li>
 <li><code>LECTIC_CACHE</code>: Lectic cache directory.</li>

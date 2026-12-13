@@ -81,7 +81,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-7897a982fb2bf72e5ce8d0c39ca7a929.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-062162996dd106a7065e301ada5132b1.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "sidebar",
   "copy-button": false,
@@ -406,7 +406,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#bash-completion" id="toc-bash-completion" class="nav-link" data-scroll-target="#bash-completion">Bash completion</a></li>
   <li><a href="#flags-and-options" id="toc-flags-and-options" class="nav-link" data-scroll-target="#flags-and-options">Flags and options</a></li>
   <li><a href="#jsonl-run-events" id="toc-jsonl-run-events" class="nav-link" data-scroll-target="#jsonl-run-events">JSONL run events</a></li>
-  <li><a href="#constraints" id="toc-constraints" class="nav-link" data-scroll-target="#constraints">Constraints</a></li>
+  <li><a href="#document-paths" id="toc-document-paths" class="nav-link" data-scroll-target="#document-paths">Document paths</a></li>
   <li><a href="#common-examples" id="toc-common-examples" class="nav-link" data-scroll-target="#common-examples">Common examples</a></li>
   </ul></li>
   </ul>
@@ -433,6 +433,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>Flags:</p>
 <ul>
 <li><code>-f</code>, <code>--file &lt;PATH&gt;</code>: Path to the <code>.lec</code> file to parse. If omitted, reads from standard input.</li>
+<li><code>--stdin-file &lt;PATH&gt;</code>: Parse stdin using this document path for configuration discovery and relative imports. Cannot be used with <code>-f</code>.</li>
 <li><code>--yaml</code>: Emit YAML instead of JSON.</li>
 <li><code>--effective-header</code>: Report merged system, workspace, imported, and document configuration in <code>header</code>, rather than the raw document header. Does not initialize tools, execute loaders, or expand macros. Output can contain configured secrets. Cannot be used with <code>--reverse</code>.</li>
 <li><code>--reverse</code>: Ingest JSON (or YAML) output and reconstruct the original lectic file.</li>
@@ -471,7 +472,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h2 class="anchored" data-anchor-id="flags-and-options">Flags and options</h2>
 <ul>
 <li><p><code>-v</code>, <code>--version</code> Prints the version string.</p></li>
-<li><p><code>-f</code>, <code>--file &lt;PATH&gt;</code> Path to the conversation file (<code>.lec</code>) to process. If omitted, Lectic reads from standard input.</p></li>
+<li><p><code>-f</code>, <code>--file &lt;PATH&gt;</code> Read the conversation from disk. If you also pipe text to stdin, Lectic appends it to the file contents before processing.</p></li>
+<li><p><code>--stdin-file &lt;PATH&gt;</code> Read the entire conversation from stdin, using <code>PATH</code> as its identity. Lectic doesn’t read the conversation from disk or write it back. The file need not exist. Use this for an editor buffer with unsaved edits. Cannot be combined with <code>--file</code> or <code>--inplace</code>.</p></li>
 <li><p><code>-i</code>, <code>--inplace</code> Update the file in place. Requires <code>--file</code>.</p></li>
 <li><p><code>--format &lt;mode&gt;</code> Controls output shape and visibility. Supported modes:</p>
 <ul>
@@ -501,11 +503,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>A successful <code>run_end</code> carries <code>message</code>, the newly generated assistant message in the same syntax-tree shape as <code>lectic parse</code> (<code>role</code>, <code>name</code>, <code>content</code>). It represents the entire new block, not just the last model pass. Generated tool results, thoughts, and inline hook or attachment payloads are replaced with markers in <code>message</code>. This is <strong>not</strong> a secrecy boundary: visible assistant prose and error messages can contain private information. If requested, <code>transcript</code> carries the full, unredacted Markdown document, including the input, as it would be written by <code>--inplace</code>. A failed or interrupted <code>run_end</code> carries <code>error</code> instead of <code>message</code>.</p>
 <p>Read stdout as the run progresses. Accept a result only after a complete <code>run_end</code> with <code>status: "ok"</code> <strong>and</strong> a zero exit code. A killed process or broken pipe may leave no terminal record, and an interrupted run can leave tool starts unmatched. Unknown event types and extra fields can be ignored within a known version. A failure does not imply that tool side effects or an in-place write earlier in the run were undone.</p>
 </section>
-<section id="constraints" class="level2">
-<h2 class="anchored" data-anchor-id="constraints">Constraints</h2>
-<ul>
-<li>–inplace requires –file.</li>
-</ul>
+<section id="document-paths" class="level2">
+<h2 class="anchored" data-anchor-id="document-paths">Document paths</h2>
+<p>Both <code>--file</code> and <code>--stdin-file</code> set <code>LECTIC_FILE</code> to the absolute document path. Lectic looks for <code>lectic.yaml</code> starting in the document’s directory and resolves imports and <code>local:</code> paths in its header from there. Neither flag changes the working directory for tools or ordinary file references.</p>
+<p>Hooks, <code>exec</code> tools and nested custom subcommands inherit <code>LECTIC_FILE</code>. It identifies the document, not a particular revision of the text. Don’t reread it to recover unsaved edits. With neither flag, Lectic reads stdin as a new, anonymous document, clears any inherited <code>LECTIC_FILE</code>, and starts config discovery in the working directory.</p>
 </section>
 <section id="common-examples" class="level2">
 <h2 class="anchored" data-anchor-id="common-examples">Common examples</h2>

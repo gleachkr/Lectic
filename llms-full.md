@@ -694,9 +694,14 @@ Install the LSP package, then add to LSP settings:
 
 ## Tips
 
-- **Working directory matters.** When you run `lectic -if file.lec`,
-  tools and file references resolve relative to the file’s directory.
-  Most editor plugins handle this automatically.
+- **Send unsaved edits over stdin.** For a file-backed buffer, Neovim
+  and VS Code run `lectic --stdin-file PATH --format block` in the
+  document’s directory. That gives hooks and tools the file’s identity
+  without requiring a save. Unnamed buffers use plain stdin.
+
+- **Working directory matters.** From a terminal, neither `--file` nor
+  `--stdin-file` changes directory. To match the editors’ relative paths
+  for tools and attachments, `cd` to the document’s directory first.
 
 - **Use the LSP for header editing.** Completions for model names, tool
   types, and interlocutor properties save time and catch typos.
@@ -999,10 +1004,8 @@ setting the following environment variables:
 - `$LECTIC_STATE`: Overrides the state directory path.
 
 These variables, along with `$LECTIC_TEMP` (a temporary directory) and
-`$LECTIC_FILE` (the path to the active `.lec` file), are automatically
-passed into the environment of any subprocesses Lectic spawns, such as
-`exec` tools. This ensures your custom scripts have access to the same
-context as the main process.
+`$LECTIC_FILE` (the absolute document path with `-f` or `--stdin-file`),
+are passed to hooks and `exec` tools. Plain stdin has no document path.
 
 ## Merging Logic
 
@@ -2084,8 +2087,10 @@ Notes:
   PATH.
 - The hook inspects which variable is set to decide whether the event
   was a user or assistant message.
-- `LECTIC_FILE` is populated when using `-f` and may be empty when
-  streaming from stdin.
+- `LECTIC_FILE` identifies the document across runs. It’s the absolute
+  path supplied via `-f` or `--stdin-file`, and unset for plain stdin.
+  Use `RUN_ID` for one invocation and `TOOL_CALL_ID` for one tool call
+  on their respective events.
 - Adjust the table schema to suit your use case.
 
 ## Example: Automatically injecting context
@@ -2954,8 +2959,8 @@ interlocutor:
   source file where it appears, then rewritten to an absolute path.
 - Standard Lectic environment variables are provided, including
   `LECTIC_CONFIG`, `LECTIC_DATA`, `LECTIC_CACHE`, `LECTIC_STATE`,
-  `LECTIC_TEMP`, and `LECTIC_FILE` (when using `-f`). Your shell
-  environment is also passed through. Sources associated with an
+  `LECTIC_TEMP`, and `LECTIC_FILE` (with `-f` or `--stdin-file`). Your
+  shell environment is also passed through. Sources associated with an
   interlocutor also inherit its `env` map.
 - Macro expansions can inject additional variables into `exec:` via
   directive attributes. See the [Macros
@@ -4730,6 +4735,9 @@ lectic [FLAGS] [OPTIONS] [SUBCOMMAND] [ARGS...]
 
   - `-f`, `--file <PATH>`: Path to the `.lec` file to parse. If omitted,
     reads from standard input.
+  - `--stdin-file <PATH>`: Parse stdin using this document path for
+    configuration discovery and relative imports. Cannot be used with
+    `-f`.
   - `--yaml`: Emit YAML instead of JSON.
   - `--effective-header`: Report merged system, workspace, imported, and
     document configuration in `header`, rather than the raw document
@@ -4810,8 +4818,15 @@ guide for details.
 
 - `-v`, `--version` Prints the version string.
 
-- `-f`, `--file <PATH>` Path to the conversation file (`.lec`) to
-  process. If omitted, Lectic reads from standard input.
+- `-f`, `--file <PATH>` Read the conversation from disk. If you also
+  pipe text to stdin, Lectic appends it to the file contents before
+  processing.
+
+- `--stdin-file <PATH>` Read the entire conversation from stdin, using
+  `PATH` as its identity. Lectic doesn’t read the conversation from disk
+  or write it back. The file need not exist. Use this for an editor
+  buffer with unsaved edits. Cannot be combined with `--file` or
+  `--inplace`.
 
 - `-i`, `--inplace` Update the file in place. Requires `--file`.
 
@@ -4886,9 +4901,19 @@ leave tool starts unmatched. Unknown event types and extra fields can be
 ignored within a known version. A failure does not imply that tool side
 effects or an in-place write earlier in the run were undone.
 
-## Constraints
+## Document paths
 
-- –inplace requires –file.
+Both `--file` and `--stdin-file` set `LECTIC_FILE` to the absolute
+document path. Lectic looks for `lectic.yaml` starting in the document’s
+directory and resolves imports and `local:` paths in its header from
+there. Neither flag changes the working directory for tools or ordinary
+file references.
+
+Hooks, `exec` tools and nested custom subcommands inherit `LECTIC_FILE`.
+It identifies the document, not a particular revision of the text. Don’t
+reread it to recover unsaved edits. With neither flag, Lectic reads
+stdin as a new, anonymous document, clears any inherited `LECTIC_FILE`,
+and starts config discovery in the working directory.
 
 ## Common examples
 
@@ -6185,14 +6210,11 @@ tools:
 
 ### Working directory and files
 
-The current working directory for `exec` is:
-
-- If you run with `-f`: the directory containing the `.lec` file.
-- Otherwise: the directory from which you invoked the `lectic` command.
-
-This means relative paths in your commands and scripts resolve relative
-to that directory. Temporary scripts are written into the same working
-directory.
+`exec` runs in the directory from which you invoked `lectic`. Neither
+`-f` nor `--stdin-file` changes it. Neovim and VS Code start Lectic in
+the document’s directory for file-backed buffers. Relative paths in your
+commands and scripts resolve from the working directory, and temporary
+scripts are written there.
 
 ### Stdout, stderr, and exit codes
 
@@ -6288,7 +6310,8 @@ field:
 - `LECTIC_INTERLOCUTOR`: Name of the interlocutor who invoked the tool.
   Useful for maintaining per-interlocutor state (e.g., separate scratch
   directories or memory stores).
-- `LECTIC_FILE`: Path to the active `.lec` file (if using `-f`).
+- `LECTIC_FILE`: Absolute document path with `-f` or `--stdin-file`. The
+  file may not exist yet or may lack unsaved edits.
 - `LECTIC_CONFIG`: Lectic configuration directory.
 - `LECTIC_DATA`: Lectic data directory.
 - `LECTIC_CACHE`: Lectic cache directory.
