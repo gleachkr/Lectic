@@ -12,8 +12,8 @@ __lectic_task_find_subcmd_idx() {
     word="${COMP_WORDS[i]}"
     case "$word" in
       task|taskboard) echo "$i"; return 0 ;;
-      -f|--file|-l|--log|--format) ((i++)) ;;  # skip value
-      --file=*|--log=*|--format=*) ;;
+      -f|--file|--stdin-file|-l|--log|--format) ((i++)) ;;  # skip value
+      --file=*|--stdin-file=*|--log=*|--format=*) ;;
       -*) ;;
     esac
   done

@@ -226,9 +226,14 @@ Install the LSP package, then add to LSP settings:
 
 ## Tips
 
-- **Working directory matters.** When you run `lectic -if file.lec`, tools
-  and file references resolve relative to the file's directory. Most
-  editor plugins handle this automatically.
+- **Send unsaved edits over stdin.** For a file-backed buffer, Neovim and
+  VS Code run `lectic --stdin-file PATH --format block` in the document's
+  directory. That gives hooks and tools the file's identity without
+  requiring a save. Unnamed buffers use plain stdin.
+
+- **Working directory matters.** From a terminal, neither `--file` nor
+  `--stdin-file` changes directory. To match the editors' relative paths
+  for tools and attachments, `cd` to the document's directory first.
 
 - **Use the LSP for header editing.** Completions for model names, tool
   types, and interlocutor properties save time and catch typos.

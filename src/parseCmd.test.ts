@@ -2,7 +2,6 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll }
   from 'bun:test'
 import { parseCmd } from './parseCmd'
 import { Logger } from './logging/logger'
-import { getIncludes } from './utils/cli'
 import * as YAML from 'yaml'
 import { mkdtempSync, rmSync, writeFileSync, unlinkSync } from 'fs'
 import { join } from 'path'
@@ -160,24 +159,12 @@ Hi there
                 ].join("\n")
             )
 
-            await parseCmd({ file })
-
-            const includes = await getIncludes(
-                [
-                    "interlocutor:",
-                    "  name: ImportedBot",
-                    "",
-                ].join("\n"),
-                wsDir,
-                wsDir
-            )
-            expect(
-                includes.some(include =>
-                    include?.includes(`file:${join(wsDir, "prompt.md")}`)
-                )
-            ).toBeTrue()
+            await parseCmd({ file, effectiveHeader: true })
 
             const output = JSON.parse(logs.join(''))
+            expect(output.header.interlocutor.prompt).toBe(
+                `file:${join(wsDir, "prompt.md")}`
+            )
             expect(output.messages).toHaveLength(1)
             expect(output.messages[0].role).toBe("user")
         } finally {

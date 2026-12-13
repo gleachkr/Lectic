@@ -24,6 +24,7 @@ program
 .option('--format <mode>', 'Output format: full|block|raw|clean|none|jsonl')
 .option('--jsonl-transcript', 'Include full Markdown in the JSONL result')
 .option('-f, --file <lectic>',  'Lectic to read from')
+.option('--stdin-file <path>', 'Read stdin as this document, not from disk')
 .option('-i, --inplace', 'Update the file in place (requires --file)')
 .option('-l, --log <logfile>',  'Log debugging information')
 .option('-v, --version',  'Print version information')
@@ -68,9 +69,16 @@ program
 .command('parse')
 .description('Parse a lectic file into JSON/YAML structure, or reverse the process')
 .option('-f, --file <lectic>', 'Lectic to read from')
+.option('--stdin-file <path>', 'Read stdin as this document, not from disk')
 .option('--yaml', 'Emit output as YAML instead of JSON')
 .option('--effective-header', 'Emit resolved configuration, without loading it')
 .option('--reverse', 'Reconstruct lectic file from JSON/YAML input')
-.action(parseCmd)
+.action(async opts => {
+    try {
+        await parseCmd(opts)
+    } catch (error) {
+        program.error(error instanceof Error ? error.message : String(error))
+    }
+})
 
 await program.parseAsync()

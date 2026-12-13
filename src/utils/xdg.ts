@@ -53,6 +53,5 @@ export const lecticEnv: Record<string, string | undefined> = {
     LECTIC_DATA: lecticDataDir(),
     LECTIC_STATE: lecticStateDir(),
     LECTIC_CACHE: lecticCacheDir(),
-    LECTIC_TEMP: lecticTempDir(),
-    LECTIC_FILE: undefined
+    LECTIC_TEMP: lecticTempDir()
 }

@@ -66,13 +66,16 @@ async function checkLecticExists(): Promise<boolean> {
     }
 }
 
-/**
- * Gets the appropriate working directory for the lectic process.
- * Prefers the workspace folder containing the active document,
- * falls back to the directory of the document itself, or the user's home directory.
- * @param document The active text document.
- * @returns The calculated current working directory path.
- */
+function generationArgs(
+    document: vscode.TextDocument, format: 'block' | 'raw'
+): string[] {
+    const args = ['--format', format];
+    if (document.uri.scheme === 'file') {
+        args.push('--stdin-file', document.uri.fsPath);
+    }
+    return args;
+}
+
 function getWorkingDirectory(document: vscode.TextDocument): string {
     let cwd: string | undefined;
 
@@ -151,7 +154,7 @@ export async function submitLectic() {
     logDebug(`Content length to send: ${contentToSend.length}`);
 
     const status = vscode.window.setStatusBarMessage(`$(sync~spin) Running lectic...`);
-    const commandArgs = ['--format', 'block'];
+    const commandArgs = generationArgs(document, 'block');
     const cwd = getWorkingDirectory(document);
     const spawnOptions: cp.SpawnOptions = { cwd: cwd, env: process.env };
 
@@ -379,7 +382,7 @@ async function transformSelection(directive: string) {
 
 
     const status = vscode.window.setStatusBarMessage(`$(sync~spin) Transforming selection...`);
-    const commandArgs = ['--format', 'raw'];
+    const commandArgs = generationArgs(document, 'raw');
     const cwd = getWorkingDirectory(document);
     const spawnOptions: cp.SpawnOptions = { cwd: cwd, env: process.env };
 

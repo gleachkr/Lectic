@@ -91,14 +91,11 @@ tools:
 
 ### Working directory and files
 
-The current working directory for `exec` is:
-
-- If you run with `-f`: the directory containing the `.lec` file.
-- Otherwise: the directory from which you invoked the `lectic` command.
-
-This means relative paths in your commands and scripts resolve relative to
-that directory. Temporary scripts are written into the same working
-directory.
+`exec` runs in the directory from which you invoked `lectic`. Neither
+`-f` nor `--stdin-file` changes it. Neovim and VS Code start Lectic in
+the document's directory for file-backed buffers. Relative paths in your
+commands and scripts resolve from the working directory, and temporary
+scripts are written there.
 
 ### Stdout, stderr, and exit codes
 
@@ -195,7 +192,8 @@ variables in addition to any you configure via the `env` field:
 - `LECTIC_INTERLOCUTOR`: Name of the interlocutor who invoked the tool.
   Useful for maintaining per-interlocutor state (e.g., separate scratch
   directories or memory stores).
-- `LECTIC_FILE`: Path to the active `.lec` file (if using `-f`).
+- `LECTIC_FILE`: Absolute document path with `-f` or `--stdin-file`.
+  The file may not exist yet or may lack unsaved edits.
 - `LECTIC_CONFIG`: Lectic configuration directory.
 - `LECTIC_DATA`: Lectic data directory.
 - `LECTIC_CACHE`: Lectic cache directory.

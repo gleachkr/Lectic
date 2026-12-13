@@ -241,12 +241,12 @@ _lectic_complete() {
     word="${COMP_WORDS[i]}"
 
     case "${word}" in
-      -f|--file|-l|--log|--format)
+      -f|--file|--stdin-file|-l|--log|--format)
         ((i++))
         ;;
       -i|--inplace)
         ;;
-      --file=*|--log=*|--format=*)
+      --file=*|--stdin-file=*|--log=*|--format=*)
         ;;
       --)
         ((i++))
@@ -267,7 +267,7 @@ _lectic_complete() {
     # No subcommand yet. Offer global options and known subcommands.
     local global_opts
     global_opts="--no-macros --jsonl-transcript --format -f --file "
-    global_opts+="-i --inplace -l --log -v --version -h --help"
+    global_opts+="--stdin-file -i --inplace -l --log -v --version -h --help"
 
     if [[ "${cur}" == -* ]]; then
       COMPREPLY=( $(compgen -W "${global_opts}" -- "${cur}") )

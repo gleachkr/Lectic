@@ -78,10 +78,8 @@ setting the following environment variables:
 - `$LECTIC_STATE`: Overrides the state directory path.
 
 These variables, along with `$LECTIC_TEMP` (a temporary directory) and
-`$LECTIC_FILE` (the path to the active `.lec` file), are automatically
-passed into the environment of any subprocesses Lectic spawns, such as
-`exec` tools. This ensures your custom scripts have access to the same
-context as the main process.
+`$LECTIC_FILE` (the absolute document path with `-f` or `--stdin-file`),
+are passed to hooks and `exec` tools. Plain stdin has no document path.
 
 ## Merging Logic
 

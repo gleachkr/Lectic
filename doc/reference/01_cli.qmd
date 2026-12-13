@@ -22,6 +22,8 @@ lectic [FLAGS] [OPTIONS] [SUBCOMMAND] [ARGS...]
   Flags:
   - `-f`, `--file <PATH>`: Path to the `.lec` file to parse. If omitted,
     reads from standard input.
+  - `--stdin-file <PATH>`: Parse stdin using this document path for
+    configuration discovery and relative imports. Cannot be used with `-f`.
   - `--yaml`: Emit YAML instead of JSON.
   - `--effective-header`: Report merged system, workspace, imported, and
     document configuration in `header`, rather than the raw document
@@ -104,8 +106,14 @@ guide for details.
   Prints the version string.
 
 - `-f`, `--file <PATH>`
-  Path to the conversation file (`.lec`) to process. If omitted, Lectic
-  reads from standard input.
+  Read the conversation from disk. If you also pipe text to stdin,
+  Lectic appends it to the file contents before processing.
+
+- `--stdin-file <PATH>`
+  Read the entire conversation from stdin, using `PATH` as its identity.
+  Lectic doesn't read the conversation from disk or write it back. The
+  file need not exist. Use this for an editor buffer with unsaved edits.
+  Cannot be combined with `--file` or `--inplace`.
 
 - `-i`, `--inplace`
   Update the file in place. Requires `--file`.
@@ -178,9 +186,18 @@ tool starts unmatched. Unknown event types and extra fields can be ignored
 within a known version. A failure does not imply that tool side effects or
 an in-place write earlier in the run were undone.
 
-## Constraints
+## Document paths
 
-- --inplace requires --file.
+Both `--file` and `--stdin-file` set `LECTIC_FILE` to the absolute document
+path. Lectic looks for `lectic.yaml` starting in the document's directory
+and resolves imports and `local:` paths in its header from there. Neither
+flag changes the working directory for tools or ordinary file references.
+
+Hooks, `exec` tools and nested custom subcommands inherit `LECTIC_FILE`.
+It identifies the document, not a particular revision of the text. Don't
+reread it to recover unsaved edits. With neither flag, Lectic reads stdin
+as a new, anonymous document, clears any inherited `LECTIC_FILE`, and
+starts config discovery in the working directory.
 
 ## Common examples
 

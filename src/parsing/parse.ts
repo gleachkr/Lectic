@@ -89,7 +89,6 @@ export async function mergedHeaderSpecForDocDetailed(
 export async function parseLectic(raw: string, include : (string | null)[]) : Promise<Lectic> {
 
     const rawYaml = getYaml(raw)
-    const rawBody = getBody(raw)
     let headerSpec: unknown
 
     try {
@@ -102,13 +101,17 @@ export async function parseLectic(raw: string, include : (string | null)[]) : Pr
         }
     }
 
+    return lecticFromSpec(raw, headerSpec)
+}
+
+export function lecticFromSpec(raw: string, headerSpec: unknown): Lectic {
     if (!validateLecticHeaderSpec(headerSpec)) throw Error(
          "Something's wrong with the YAML Header."
     )
 
     const header = new LecticHeader(headerSpec)
 
-    const messages = bodyToMessages(rawBody, header)
+    const messages = bodyToMessages(getBody(raw), header)
 
     return new Lectic({ header, body : new LecticBody({ messages, raw })})
 }

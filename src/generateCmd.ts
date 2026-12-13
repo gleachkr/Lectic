@@ -1,6 +1,5 @@
 import { createWriteStream } from "fs"
 import { writeFile } from "node:fs/promises"
-import { dirname } from "path"
 
 import { program, type OptionValues } from "commander"
 
@@ -9,7 +8,6 @@ import { getBackend } from "./backends/util"
 import { Logger } from "./logging/logger"
 import { parseAssistantMessage, type ParsedMessage, type PrivateBlock }
   from "./parsing/assistantContent"
-import { getYaml, parseLectic } from "./parsing/parse"
 import { type Lectic } from "./types/lectic"
 import { AssistantMessage } from "./types/message"
 import {
@@ -19,11 +17,7 @@ import {
   type BackendUsage,
   type ToolLifecycleEvent,
 } from "./types/backend"
-import {
-  getIncludes,
-  getLecticString,
-} from "./utils/cli"
-import { lecticEnv } from "./utils/xdg"
+import { inputOptionError, parseDocument, readCliInput } from "./utils/cli"
 
 const OUTPUT_FORMATS = [
   "full", "block", "raw", "clean", "none", "jsonl",
@@ -76,13 +70,13 @@ async function resolveOutputFormat(opts: OptionValues): Promise<OutputFormat> {
 }
 
 async function validateOptions(
-  opts: OptionValues
+  opts: OptionValues, inputError: string | undefined,
 ): Promise<OutputFormat> {
 
-  if (opts["inplace"] && !opts["file"] && (
+  if (inputError && (
     opts["version"] || String(opts["format"]).toLowerCase() !== "jsonl"
   )) {
-    await failAndExit("You can't use --inplace without --file")
+    await failAndExit(inputError)
   }
   if (opts["version"]) {
     await Logger.write(`${version}\n`)
@@ -119,13 +113,7 @@ function addUsage(
 async function parseAndInitializeLectic(
   lecticString: string, macros: boolean,
 ): Promise<Lectic> {
-  const rawHeaderYaml = getYaml(lecticString)
-  const docDir = lecticEnv["LECTIC_FILE"]
-    ? dirname(lecticEnv["LECTIC_FILE"])
-    : process.cwd()
-
-  const includes = await getIncludes(rawHeaderYaml, docDir, docDir)
-  const lectic = await parseLectic(lecticString, includes)
+  const lectic = await parseDocument(lecticString)
 
   if (macros) await lectic.processMessages()
   await lectic.header.initialize()
@@ -135,7 +123,8 @@ async function parseAndInitializeLectic(
 
 export async function generate() {
   const opts = program.opts()
-  const format = await validateOptions(opts)
+  const inputError = inputOptionError(opts)
+  const format = await validateOptions(opts, inputError)
 
   const showBlock = format === "full" || format === "block"
   const showRaw = showBlock || format === "raw"
@@ -144,8 +133,6 @@ export async function generate() {
   const showErrors = format !== "none" && !jsonl
 
   if (opts["log"]) Logger.logfile = opts["log"]
-
-  lecticEnv["LECTIC_FILE"] = opts["file"]
 
   if (format === "none") Logger.outfile = createWriteStream("/dev/null")
 
@@ -284,11 +271,9 @@ export async function generate() {
     if (jsonl) {
       installSignalHandlers(":::")
       await emit({ type: "run_start", version: 1, run_id: runId })
-      if (opts["inplace"] && !opts["file"]) {
-        throw new Error("You can't use --inplace without --file")
-      }
+      if (inputError) throw new Error(inputError)
     }
-    const lecticString = await getLecticString(opts)
+    const lecticString = await readCliInput(opts)
     if (shutdownRequested) return
     if (format === "full") await Logger.write(`${lecticString.trim()}\n\n`)
     lectic = await parseAndInitializeLectic(

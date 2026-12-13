@@ -55,8 +55,9 @@ if Path(sys.argv[0]).name == 'lectic':
     if sys.argv[1:] == ['lsp']:
         binary = os.environ['REAL_LECTIC']
         os.execv(binary, [binary, 'lsp'])
-    assert sys.argv[1:] == ['--format', 'block'], sys.argv
-    sys.stdin.read()
+    path = str(Path.cwd() / 'chat.lec')
+    assert sys.argv[1:] == ['--format', 'block', '--stdin-file', path]
+    assert sys.stdin.read() == PROMPT.rstrip('\n') + '\n'
     case = os.environ['PAINT_CASE']
     for index, chunk in enumerate(fixture(case)):
         data = chunk.encode()

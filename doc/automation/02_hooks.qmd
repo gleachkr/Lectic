@@ -389,8 +389,10 @@ Notes:
 - Requires the `sqlite3` command-line tool to be installed and on your PATH.
 - The hook inspects which variable is set to decide whether the event was a
   user or assistant message.
-- `LECTIC_FILE` is populated when using `-f` and may be empty when
-  streaming from stdin.
+- `LECTIC_FILE` identifies the document across runs. It's the absolute
+  path supplied via `-f` or `--stdin-file`, and unset for plain stdin.
+  Use `RUN_ID` for one invocation and `TOOL_CALL_ID` for one tool call
+  on their respective events.
 - Adjust the table schema to suit your use case.
 
 ## Example: Automatically injecting context

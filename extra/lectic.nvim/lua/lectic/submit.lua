@@ -161,12 +161,21 @@ function M.submit_lectic()
 
     vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
 
-    process = vim.system({"lectic", "--format", "block"}, {
+    local args = { 'lectic', '--format', 'block' }
+    local path = vim.api.nvim_buf_get_name(buf)
+    local cwd
+    if path ~= '' and vim.bo[buf].buftype == ''
+        and not path:match('^%a[%w+.-]*://') then
+        vim.list_extend(args, { '--stdin-file', path })
+        cwd = vim.fs.dirname(path)
+    end
+
+    process = vim.system(args, {
       stdin = true,
       stdout = on_stdout,
       env = env,
       clear_env = true,
-      cwd = vim.fn.expand('%:h') == '' and nil or vim.fn.expand('%:h')
+      cwd = cwd
     }, on_exit)
 
     the_spinner:start(vim.api.nvim_buf_line_count(buf) - 1)

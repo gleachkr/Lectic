@@ -2,7 +2,7 @@ import { describe, it, expect, afterAll } from 'bun:test'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { createServer, type Server, type ServerResponse } from 'http'
 import { tmpdir } from 'os'
-import { join, resolve } from 'path'
+import { join, relative, resolve } from 'path'
 
 import { version } from '../package.json'
 
@@ -14,7 +14,8 @@ type CliResult = {
 
 async function runMain(
     argv: string[],
-    env: Record<string, string> = {}
+    env: Record<string, string> = {},
+    stdin?: string,
 ): Promise<CliResult> {
     const mainPath = resolve(import.meta.dir, 'main.ts')
     // Auto-selection must never pick up the invoking user's provider keys.
@@ -31,6 +32,7 @@ async function runMain(
             LECTIC_CONFIG: "not-a-directory",
             ...env,
         },
+        stdin: stdin === undefined ? 'ignore' : new Blob([stdin]),
         stdout: 'pipe',
         stderr: 'pipe',
     })
@@ -155,6 +157,113 @@ describe('main parse command CLI', () => {
         expect(result.exitCode).toBe(0)
         expect(result.stderr).toBe('')
         expect(result.stdout).toContain('"messages"')
+    })
+})
+
+describe('CLI document identity', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lectic-identity-'))
+    const file = join(dir, 'my chat.lec')
+    const path = relative(process.cwd(), file)
+    const inherited = { LECTIC_FILE: join(dir, 'other.lec') }
+
+    afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+    it('resolves config paths for a new buffer', async () => {
+        const draft = join(dir, 'draft.lec')
+        const input = [
+            '---', 'imports: [./settings.yaml]', 'interlocutor:',
+            '  prompt: file:local:./prompt.md', '---', 'Unsaved',
+        ].join('\n')
+        writeFileSync(join(dir, 'lectic.yaml'), 'interlocutor:\n  name: Bot')
+        writeFileSync(join(dir, 'settings.yaml'),
+            'interlocutor:\n  model: test')
+        const result = await runMain([
+            'parse', '--effective-header', '--stdin-file', draft,
+        ], inherited, input)
+        expect(result.exitCode).toBe(0)
+        const parsed = JSON.parse(result.stdout)
+        expect(parsed.header.interlocutor).toMatchObject({
+            name: 'Bot', model: 'test',
+            prompt: `file:${join(dir, 'prompt.md')}`,
+        })
+        expect(parsed.messages[0].content[0].children[0].value)
+            .toBe('Unsaved')
+        expect(existsSync(draft)).toBe(false)
+    })
+
+    it('keeps identity through hook → subcommand, not anonymous stdin',
+        async () => {
+            const log = join(dir, 'identity')
+            writeFileSync(join(dir, 'lectic-identify'), [
+                '#!/bin/sh', 'printf "%s" "$LECTIC_FILE" > "$IDENTITY_LOG"',
+            ].join('\n'), { mode: 0o755 })
+            const input = [
+                '---', 'interlocutor:', '  name: Bot', '  prompt: hello',
+                'hooks:', '  - on: run_start', '    do: |', '      #!/bin/sh',
+                '      cd "$LECTIC_RUNTIME"',
+                '      "$TEST_BUN" "$TEST_MAIN" identify',
+                '---', 'Buffer :env[LECTIC_FILE]!',
+            ].join('\n')
+            const requests: string[] = []
+            const server = createServer((req, res) => {
+                let body = ''
+                req.setEncoding('utf8')
+                req.on('data', data => { body += data })
+                req.on('end', () => {
+                    requests.push(body)
+                    writeOpenAIResponse(res, 'OK')
+                })
+            })
+            const env = {
+                ...inherited, LECTIC_RUNTIME: dir, IDENTITY_LOG: log,
+                TEST_BUN: process.execPath,
+                TEST_MAIN: join(import.meta.dir, 'main.ts'),
+                OPENAI_API_KEY: 'test-key',
+                OPENAI_BASE_URL: await listenForOpenAI(server),
+            }
+            try {
+                writeFileSync(file, 'Stale')
+                const named = await runMain(
+                    ['--stdin-file', path], env, input,
+                )
+                expect(named.exitCode).toBe(0)
+                expect(named.stdout).not.toContain('Stale')
+                expect(readFileSync(file, 'utf8')).toBe('Stale')
+                expect(requests[0]).toContain(`Buffer ${file}!`)
+                expect(readFileSync(log, 'utf8')).toBe(file)
+
+                writeFileSync(file, input)
+                const disk = await runMain(['-f', path], env, 'Appended')
+                expect(disk.exitCode).toBe(0)
+                expect(requests[1]).toContain(`Buffer ${file}!`)
+                expect(requests[1]).toContain('Appended')
+                expect(readFileSync(log, 'utf8')).toBe(file)
+
+                const anonymous = await runMain([], env, input)
+                expect(anonymous.exitCode).toBe(0)
+                expect(requests[2]).toContain('Buffer !')
+                expect(readFileSync(log, 'utf8')).toBe('')
+            } finally {
+                await closeServer(server)
+            }
+        })
+
+    it('rejects competing sources and in-place writes', async () => {
+        for (const args of [['-f', path], ['--inplace']]) {
+            const result = await runMain([
+                '--format', 'jsonl', '--stdin-file', path, ...args,
+            ])
+            expect(result.exitCode).toBe(1)
+            expect(readEvents(result.stdout).at(-1)).toMatchObject({
+                status: 'error', error: expect.stringContaining('--file'),
+            })
+        }
+        const parse = await runMain([
+            '-f', path, 'parse', '--stdin-file', path,
+        ])
+        expect(parse.exitCode).toBe(1)
+        expect(parse.stderr.trim())
+            .toBe('--stdin-file cannot be used with --file')
     })
 })
 

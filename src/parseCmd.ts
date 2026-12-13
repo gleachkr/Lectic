@@ -1,7 +1,6 @@
 import { program, type OptionValues } from 'commander'
-import { parseLectic, getYaml } from './parsing/parse'
-import { getIncludes, getLecticString, } from './utils/cli'
-import { dirname } from 'path'
+import { getYaml } from './parsing/parse'
+import { inputOptionError, parseDocument, readCliInput } from './utils/cli'
 
 import { UserMessage, AssistantMessage } from './types/message'
 import { parseAssistantMessage, type ParsedMessage }
@@ -51,33 +50,30 @@ export async function parseCmd(cmdOpts: ParseCmdOpts = {}) {
     // Merge options, prioritizing command options
     const opts = { ...globalOpts, ...cmdOpts } as ParseOpts
 
+    const inputError = inputOptionError(opts)
+    if (inputError) throw new Error(inputError)
     if (opts.reverse && opts.effectiveHeader) {
         throw new Error("--effective-header cannot be used with --reverse")
     }
-    if (opts.reverse) {
-        await handleReverse(opts)
-    } else {
-        await handleParse(opts)
+    const previousFile = process.env["LECTIC_FILE"]
+    try {
+        const text = await readCliInput(opts)
+        if (opts.reverse) {
+            await handleReverse(text)
+        } else {
+            await handleParse(text, opts)
+        }
+    } finally {
+        if (previousFile === undefined) delete process.env["LECTIC_FILE"]
+        else process.env["LECTIC_FILE"] = previousFile
     }
 }
 
-async function handleParse(opts: ParseOpts) {
-    
-    const lecticString = await getLecticString(opts)
+async function handleParse(lecticString: string, opts: ParseOpts) {
+    const lectic = await parseDocument(lecticString)
     const rawHeaderYaml = getYaml(lecticString)
     const header = rawHeaderYaml ? {raw : rawHeaderYaml, ...YAML.parse(rawHeaderYaml)} : {}
-    
-    // We use the standard parseLectic logic (including system configs) to get
-    // the Lectic object, which ensures we have a valid header and can identify
-    // interlocutors in the body. But for the output `header` field, we use the
-    // raw YAML from the file.
-    
-    const docPath = opts["file"]
-    const docDir = docPath ? dirname(docPath) : process.cwd()
 
-    const includes = await getIncludes(rawHeaderYaml, docDir, docDir)
-    const lectic = await parseLectic(lecticString, includes)
-    
     const messages: ParsedMessage[] = []
     
     for (const msg of lectic.body.messages) {
@@ -101,9 +97,7 @@ async function handleParse(opts: ParseOpts) {
     }
 }
 
-async function handleReverse(opts: ParseOpts) {
-
-    const inputString = await getLecticString(opts)
+async function handleReverse(inputString: string) {
     
     let input: ParsedLectic
     try {

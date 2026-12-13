@@ -1,19 +1,32 @@
-import { dirname } from "path"
+import { dirname, resolve } from "path"
 
 import { type OptionValues } from "commander"
 
-import {
-  formatConfigResolutionIssue,
-  resolveConfigChain,
-} from "./configDiscovery"
-import { lecticEnv } from "./xdg"
+import { lecticFromSpec, mergedHeaderSpecForDocDetailed }
+  from "../parsing/parse"
+import { formatConfigResolutionIssue } from "./configDiscovery"
 
-export async function getLecticString(opts: OptionValues): Promise<string> {
-  const path = opts["file"]
+export function inputOptionError(opts: OptionValues): string | undefined {
+  if (opts["stdinFile"] !== undefined && opts["file"] !== undefined) {
+    return "--stdin-file cannot be used with --file"
+  }
+  if (opts["stdinFile"] === "") return "--stdin-file requires a path"
+  if (opts["inplace"] && !opts["file"]) {
+    return "You can't use --inplace without --file"
+  }
+}
 
-  if (!path) return Bun.stdin.text()
+// Only a new document input sets (or clears) identity. Custom subcommands
+// inherit LECTIC_FILE unchanged, even when invoked from a different cwd.
+export async function readCliInput(opts: OptionValues): Promise<string> {
+  const file = opts["file"]
+  const path = opts["stdinFile"] ?? file
+  if (path) process.env["LECTIC_FILE"] = resolve(path)
+  else delete process.env["LECTIC_FILE"]
 
-  const fileText = await Bun.file(path).text()
+  if (!file) return Bun.stdin.text()
+
+  const fileText = await Bun.file(file).text()
   const pipeText = process.stdin.isTTY
     ? ""
     : `\n\n${await Bun.stdin.text()}`
@@ -21,32 +34,12 @@ export async function getLecticString(opts: OptionValues): Promise<string> {
   return fileText + pipeText
 }
 
-export async function getIncludes(
-  documentYaml: string | null = null,
-  documentDir?: string,
-  workspaceStartDir?: string
-): Promise<(string | null)[]> {
-  const startDir = workspaceStartDir ?? (
-    lecticEnv["LECTIC_FILE"]
-      ? dirname(lecticEnv["LECTIC_FILE"])
-      : process.cwd()
-  )
-
-  const { sources, issues } = await resolveConfigChain({
-    includeSystem: true,
-    workspaceStartDir: startDir,
-    document:
-      documentYaml !== null
-        ? { yaml: documentYaml, dir: documentDir ?? startDir }
-        : undefined,
-  })
-
-  if (issues.length > 0) {
-    const message = issues.map(formatConfigResolutionIssue).join("\n")
-    throw new Error(message)
+export async function parseDocument(text: string) {
+  const file = process.env["LECTIC_FILE"]
+  const dir = file ? dirname(file) : process.cwd()
+  const { spec, errors } = await mergedHeaderSpecForDocDetailed(text, dir)
+  if (errors.length > 0) {
+    throw new Error(errors.map(formatConfigResolutionIssue).join("\n"))
   }
-
-  return sources
-    .filter(source => source.source !== "document")
-    .map(source => source.text)
+  return lecticFromSpec(text, spec)
 }
