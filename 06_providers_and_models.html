@@ -81,7 +81,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-062162996dd106a7065e301ada5132b1.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-7897a982fb2bf72e5ce8d0c39ca7a929.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "sidebar",
   "copy-button": false,
@@ -401,9 +401,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#providers-and-models" id="toc-providers-and-models" class="nav-link active" data-scroll-target="#providers-and-models">Providers and Models</a>
   <ul class="collapse">
   <li><a href="#picking-a-default-provider" id="toc-picking-a-default-provider" class="nav-link" data-scroll-target="#picking-a-default-provider">Picking a default provider</a></li>
+  <li><a href="#default-models" id="toc-default-models" class="nav-link" data-scroll-target="#default-models">Default models</a>
+  <ul class="collapse">
+  <li><a href="#upgrading-to-0.0.4" id="toc-upgrading-to-0.0.4" class="nav-link" data-scroll-target="#upgrading-to-0.0.4">Upgrading to 0.0.4</a></li>
+  </ul></li>
   <li><a href="#chatgpt-subscription-no-api-key" id="toc-chatgpt-subscription-no-api-key" class="nav-link" data-scroll-target="#chatgpt-subscription-no-api-key">ChatGPT subscription (no API key)</a></li>
   <li><a href="#discover-models" id="toc-discover-models" class="nav-link" data-scroll-target="#discover-models">Discover models</a></li>
-  <li><a href="#openai-two-provider-strings" id="toc-openai-two-provider-strings" class="nav-link" data-scroll-target="#openai-two-provider-strings">OpenAI: two provider strings</a>
+  <li><a href="#openai" id="toc-openai" class="nav-link" data-scroll-target="#openai">OpenAI</a>
   <ul class="collapse">
   <li><a href="#interrupted-responses-streams" id="toc-interrupted-responses-streams" class="nav-link" data-scroll-target="#interrupted-responses-streams">Interrupted Responses streams</a></li>
   </ul></li>
@@ -425,8 +429,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="picking-a-default-provider" class="level2">
 <h2 class="anchored" data-anchor-id="picking-a-default-provider">Picking a default provider</h2>
 <p>If you do not set <code>provider</code>, Lectic checks for keys in this order and uses the first one it finds:</p>
-<p>Anthropic → Gemini → OpenAI (Chat Completions) → OpenRouter.</p>
-<p>When <code>OPENAI_API_KEY</code> is detected, the auto-selected provider is <code>openai/chat</code> (the legacy Chat Completions API), <strong>not</strong> <code>openai</code> (the Responses API). If you want the Responses API, set <code>provider: openai</code> explicitly.</p>
+<p>Anthropic → Gemini → OpenAI (Responses API) → OpenRouter.</p>
 <p>Set one of these environment variables before you run Lectic:</p>
 <ul>
 <li><code>ANTHROPIC_API_KEY</code></li>
@@ -435,6 +438,50 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><code>OPENROUTER_API_KEY</code></li>
 </ul>
 <p>AWS credentials for Bedrock are not used for auto-selection. If you want Anthropic via Bedrock, set <code>provider: anthropic/bedrock</code> explicitly and make sure your AWS environment is configured.</p>
+</section>
+<section id="default-models" class="level2">
+<h2 class="anchored" data-anchor-id="default-models">Default models</h2>
+<p>When the merged configuration omits <code>model</code>, Lectic uses these defaults:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Provider</th>
+<th>Model</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>anthropic</code></td>
+<td><code>claude-sonnet-5-5</code></td>
+</tr>
+<tr class="even">
+<td><code>anthropic/bedrock</code></td>
+<td><code>us.anthropic.claude-sonnet-5-5</code></td>
+</tr>
+<tr class="odd">
+<td><code>openai</code>, <code>codex</code></td>
+<td><code>gpt-6.2-sol</code></td>
+</tr>
+<tr class="even">
+<td><code>gemini</code></td>
+<td><code>gemini-flash-latest</code></td>
+</tr>
+<tr class="odd">
+<td><code>openrouter</code></td>
+<td><code>google/gemini-flash-latest</code></td>
+</tr>
+<tr class="even">
+<td><code>ollama</code></td>
+<td><code>llama3.2</code></td>
+</tr>
+</tbody>
+</table>
+<section id="upgrading-to-0.0.4" class="level3">
+<h3 class="anchored" data-anchor-id="upgrading-to-0.0.4">Upgrading to 0.0.4</h3>
+<p>Replace <code>provider: openai/chat</code> with <code>provider: openai</code> in <code>.lec</code> files and <code>lectic.yaml</code>. Lectic now uses the Responses API for OpenAI, including when it selects OpenAI from <code>OPENAI_API_KEY</code>. If you set <code>OPENAI_BASE_URL</code>, check that the endpoint supports <code>/responses</code>. Chat-only models and endpoints no longer work with this provider.</p>
+<p>If you omit <code>model</code>, check your thinking settings. Neither Sonnet 5.5 nor GPT-6.2 Sol accepts <code>thinking_effort: none</code>. Omit the field for the model default or use <code>low</code> to reduce reasoning. Remove <code>thinking_budget</code> for Sonnet 5.5 and <code>temperature</code> for Sol. Sonnet 5.5 uses adaptive thinking and Lectic defaults to a 128,000-token output limit per request.</p>
+<p>To keep the previous model, pin <code>model</code> to <code>claude-sonnet-4-6</code>, <code>us.anthropic.claude-sonnet-4-20250514-v1:0</code>, or <code>gpt-5.4</code> as appropriate, if your provider still offers it.</p>
+</section>
 </section>
 <section id="chatgpt-subscription-no-api-key" class="level2">
 <h2 class="anchored" data-anchor-id="chatgpt-subscription-no-api-key">ChatGPT subscription (no API key)</h2>
@@ -481,13 +528,9 @@ Note
 </div>
 </div>
 </section>
-<section id="openai-two-provider-strings" class="level2">
-<h2 class="anchored" data-anchor-id="openai-two-provider-strings">OpenAI: two provider strings</h2>
-<p>OpenAI has two modes in Lectic today.</p>
-<ul>
-<li><code>openai</code> selects the Responses API. Choose this when you want native tools like search and code.</li>
-<li><code>openai/chat</code> selects the legacy Chat Completions API.</li>
-</ul>
+<section id="openai" class="level2">
+<h2 class="anchored" data-anchor-id="openai">OpenAI</h2>
+<p><code>provider: openai</code> uses the Responses API and supports native tools such as search and code execution.</p>
 <section id="interrupted-responses-streams" class="level3">
 <h3 class="anchored" data-anchor-id="interrupted-responses-streams">Interrupted Responses streams</h3>
 <p>For <code>codex</code> and <code>openai</code>, retryable WebSocket failures can be retried before any message text is streamed, or after streamed messages have completed. Completed messages and reasoning are included in the next request’s context.</p>
@@ -506,41 +549,34 @@ Note
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode yaml code-with-copy"><code class="sourceCode yaml"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="fu">interlocutor</span><span class="kw">:</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">name</span><span class="kw">:</span><span class="at"> Assistant</span></span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">prompt</span><span class="kw">:</span><span class="at"> You are a helpful assistant.</span></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">provider</span><span class="kw">:</span><span class="at"> anthropic/bedrock</span></span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">model</span><span class="kw">:</span><span class="at"> anthropic.claude-3-haiku-20240307-v1:0</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">provider</span><span class="kw">:</span><span class="at"> anthropic/bedrock</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><strong>OpenAI</strong> (Responses API):</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode yaml code-with-copy"><code class="sourceCode yaml"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="fu">interlocutor</span><span class="kw">:</span></span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">name</span><span class="kw">:</span><span class="at"> Assistant</span></span>
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">prompt</span><span class="kw">:</span><span class="at"> You are a helpful assistant.</span></span>
 <span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">provider</span><span class="kw">:</span><span class="at"> openai</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p><strong>OpenAI Chat Completions</strong> (legacy API):</p>
+<p><strong>Codex</strong> (via ChatGPT subscription):</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode yaml code-with-copy"><code class="sourceCode yaml"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="fu">interlocutor</span><span class="kw">:</span></span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">name</span><span class="kw">:</span><span class="at"> Assistant</span></span>
 <span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">prompt</span><span class="kw">:</span><span class="at"> You are a helpful assistant.</span></span>
-<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">provider</span><span class="kw">:</span><span class="at"> openai/chat</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p><strong>Codex</strong> (via ChatGPT subscription):</p>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">provider</span><span class="kw">:</span><span class="at"> codex</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><strong>Gemini</strong>:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode yaml code-with-copy"><code class="sourceCode yaml"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">interlocutor</span><span class="kw">:</span></span>
 <span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">name</span><span class="kw">:</span><span class="at"> Assistant</span></span>
 <span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">prompt</span><span class="kw">:</span><span class="at"> You are a helpful assistant.</span></span>
-<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">provider</span><span class="kw">:</span><span class="at"> codex</span></span>
-<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">model</span><span class="kw">:</span><span class="at"> gpt-5.4</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p><strong>Gemini</strong>:</p>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">provider</span><span class="kw">:</span><span class="at"> gemini</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><strong>OpenRouter</strong>:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode yaml code-with-copy"><code class="sourceCode yaml"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="fu">interlocutor</span><span class="kw">:</span></span>
 <span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">name</span><span class="kw">:</span><span class="at"> Assistant</span></span>
 <span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">prompt</span><span class="kw">:</span><span class="at"> You are a helpful assistant.</span></span>
-<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">provider</span><span class="kw">:</span><span class="at"> gemini</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p><strong>OpenRouter</strong>:</p>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">provider</span><span class="kw">:</span><span class="at"> openrouter</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">model</span><span class="kw">:</span><span class="at"> meta-llama/llama-3.1-70b-instruct</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><strong>Ollama</strong> (local inference):</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode yaml code-with-copy"><code class="sourceCode yaml"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="fu">interlocutor</span><span class="kw">:</span></span>
 <span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">name</span><span class="kw">:</span><span class="at"> Assistant</span></span>
 <span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">prompt</span><span class="kw">:</span><span class="at"> You are a helpful assistant.</span></span>
-<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">provider</span><span class="kw">:</span><span class="at"> openrouter</span></span>
-<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">model</span><span class="kw">:</span><span class="at"> meta-llama/llama-3.1-70b-instruct</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p><strong>Ollama</strong> (local inference):</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode yaml code-with-copy"><code class="sourceCode yaml"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="fu">interlocutor</span><span class="kw">:</span></span>
-<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">name</span><span class="kw">:</span><span class="at"> Assistant</span></span>
-<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">prompt</span><span class="kw">:</span><span class="at"> You are a helpful assistant.</span></span>
-<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">provider</span><span class="kw">:</span><span class="at"> ollama</span></span>
-<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">model</span><span class="kw">:</span><span class="at"> llama3.1</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">provider</span><span class="kw">:</span><span class="at"> ollama</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">model</span><span class="kw">:</span><span class="at"> llama3.1</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="capabilities-and-media" class="level2">
 <h2 class="anchored" data-anchor-id="capabilities-and-media">Capabilities and media</h2>
@@ -578,15 +614,15 @@ Note
 <td>✓</td>
 <td>✓</td>
 <td>✓</td>
-<td>varies*</td>
-<td>✗</td>
+<td>Astra</td>
+<td>Astra</td>
 </tr>
 <tr class="even">
 <td>Codex</td>
 <td>✓</td>
 <td>✓</td>
 <td>✓</td>
-<td>varies*</td>
+<td>varies</td>
 <td>✗</td>
 </tr>
 <tr class="odd">
@@ -607,7 +643,7 @@ Note
 </tr>
 </tbody>
 </table>
-<p>* Audio support depends on model. For OpenAI audio workflows you may need <code>provider: openai/chat</code> with an audio-capable model.</p>
+<p>For OpenAI audio input and video understanding, set <code>model: gpt-6.3-astra</code>. The default model, <code>gpt-6.2-sol</code>, accepts neither.</p>
 <p>Support changes quickly. Consult each provider’s documentation for current limits on formats, sizes, and rate limits.</p>
 <p>In Lectic, you attach external content by linking files in the user message body. Lectic packages these and sends them to the provider in a way that fits that provider’s API. See <a href="./context_management/01_external_content.html">External Content</a> for examples and tips.</p>
 

@@ -247,8 +247,8 @@ export ANTHROPIC_API_KEY="your-api-key-here"
 ```
 
 Lectic chooses a default provider by checking for keys in this order:
-Anthropic → Gemini → OpenAI (Chat Completions) → OpenRouter. You only
-need one.
+Anthropic → Gemini → OpenAI (Responses API) → OpenRouter. You only need
+one.
 
 > [!NOTE]
 >
@@ -494,8 +494,9 @@ makes editing `.lec` files much more pleasant:
   duplicate names before you run the file.
 - **Folding** for tool-call blocks. Tool output can be verbose; folding
   keeps the conversation readable.
-- **Hover information** showing what a directive does or what a macro
-  expands to.
+- **Hover information** for directives, macros and configuration. Hover
+  on an interlocutor field for its meaning and defaults, or on the
+  speaker’s name to see the effective settings and where they came from.
 - **Go to definition** for macros, kits, and interlocutors defined in
   config files.
 
@@ -1074,12 +1075,7 @@ credentials are available in your environment.
 If you do not set `provider`, Lectic checks for keys in this order and
 uses the first one it finds:
 
-Anthropic → Gemini → OpenAI (Chat Completions) → OpenRouter.
-
-When `OPENAI_API_KEY` is detected, the auto-selected provider is
-`openai/chat` (the legacy Chat Completions API), **not** `openai` (the
-Responses API). If you want the Responses API, set `provider: openai`
-explicitly.
+Anthropic → Gemini → OpenAI (Responses API) → OpenRouter.
 
 Set one of these environment variables before you run Lectic:
 
@@ -1091,6 +1087,38 @@ Set one of these environment variables before you run Lectic:
 AWS credentials for Bedrock are not used for auto-selection. If you want
 Anthropic via Bedrock, set `provider: anthropic/bedrock` explicitly and
 make sure your AWS environment is configured.
+
+## Default models
+
+When the merged configuration omits `model`, Lectic uses these defaults:
+
+| Provider            | Model                            |
+|---------------------|----------------------------------|
+| `anthropic`         | `claude-sonnet-5-5`              |
+| `anthropic/bedrock` | `us.anthropic.claude-sonnet-5-5` |
+| `openai`, `codex`   | `gpt-6.2-sol`                    |
+| `gemini`            | `gemini-flash-latest`            |
+| `openrouter`        | `google/gemini-flash-latest`     |
+| `ollama`            | `llama3.2`                       |
+
+### Upgrading to 0.0.4
+
+Replace `provider: openai/chat` with `provider: openai` in `.lec` files
+and `lectic.yaml`. Lectic now uses the Responses API for OpenAI,
+including when it selects OpenAI from `OPENAI_API_KEY`. If you set
+`OPENAI_BASE_URL`, check that the endpoint supports `/responses`.
+Chat-only models and endpoints no longer work with this provider.
+
+If you omit `model`, check your thinking settings. Neither Sonnet 5.5
+nor GPT-6.2 Sol accepts `thinking_effort: none`. Omit the field for the
+model default or use `low` to reduce reasoning. Remove `thinking_budget`
+for Sonnet 5.5 and `temperature` for Sol. Sonnet 5.5 uses adaptive
+thinking and Lectic defaults to a 128,000-token output limit per
+request.
+
+To keep the previous model, pin `model` to `claude-sonnet-4-6`,
+`us.anthropic.claude-sonnet-4-20250514-v1:0`, or `gpt-5.4` as
+appropriate, if your provider still offers it.
 
 ## ChatGPT subscription (no API key)
 
@@ -1138,13 +1166,10 @@ available models.
 > API key). If you have not logged in yet, run a `.lec` file with
 > `provider: codex` first.
 
-## OpenAI: two provider strings
+## OpenAI
 
-OpenAI has two modes in Lectic today.
-
-- `openai` selects the Responses API. Choose this when you want native
-  tools like search and code.
-- `openai/chat` selects the legacy Chat Completions API.
+`provider: openai` uses the Responses API and supports native tools such
+as search and code execution.
 
 ### Interrupted Responses streams
 
@@ -1181,7 +1206,6 @@ interlocutor:
   name: Assistant
   prompt: You are a helpful assistant.
   provider: anthropic/bedrock
-  model: anthropic.claude-3-haiku-20240307-v1:0
 ```
 
 **OpenAI** (Responses API):
@@ -1193,15 +1217,6 @@ interlocutor:
   provider: openai
 ```
 
-**OpenAI Chat Completions** (legacy API):
-
-``` yaml
-interlocutor:
-  name: Assistant
-  prompt: You are a helpful assistant.
-  provider: openai/chat
-```
-
 **Codex** (via ChatGPT subscription):
 
 ``` yaml
@@ -1209,7 +1224,6 @@ interlocutor:
   name: Assistant
   prompt: You are a helpful assistant.
   provider: codex
-  model: gpt-5.4
 ```
 
 **Gemini**:
@@ -1245,17 +1259,18 @@ interlocutor:
 
 Providers differ in what they accept as input. Here’s a rough guide:
 
-| Provider   | Text            | Images | PDFs | Audio    | Video |
-|------------|-----------------|--------|------|----------|-------|
-| Anthropic  | ✓               | ✓      | ✓    | ✗        | ✗     |
-| Gemini     | ✓               | ✓      | ✓    | ✓        | ✓     |
-| OpenAI     | ✓               | ✓      | ✓    | varies\* | ✗     |
-| Codex      | ✓               | ✓      | ✓    | varies\* | ✗     |
-| OpenRouter | varies by model |        |      |          |       |
-| Ollama     | ✓               | varies | ✗    | ✗        | ✗     |
+| Provider   | Text            | Images | PDFs | Audio  | Video |
+|------------|-----------------|--------|------|--------|-------|
+| Anthropic  | ✓               | ✓      | ✓    | ✗      | ✗     |
+| Gemini     | ✓               | ✓      | ✓    | ✓      | ✓     |
+| OpenAI     | ✓               | ✓      | ✓    | Astra  | Astra |
+| Codex      | ✓               | ✓      | ✓    | varies | ✗     |
+| OpenRouter | varies by model |        |      |        |       |
+| Ollama     | ✓               | varies | ✗    | ✗      | ✗     |
 
-\* Audio support depends on model. For OpenAI audio workflows you may
-need `provider: openai/chat` with an audio-capable model.
+For OpenAI audio input and video understanding, set
+`model: gpt-6.3-astra`. The default model, `gpt-6.2-sol`, accepts
+neither.
 
 Support changes quickly. Consult each provider’s documentation for
 current limits on formats, sizes, and rate limits.
@@ -2401,13 +2416,83 @@ What does this README say?
 - **Images**: PNG, JPEG, GIF, and WebP images are supported.
 - **PDFs**: Content from PDF files can be extracted (requires a provider
   that supports PDF ingestion, such as Anthropic, Gemini, or OpenAI).
-- **Audio**: Gemini and OpenAI support audio inputs. For OpenAI, use
-  `provider: openai/chat` with an audio‑capable model; supported formats
-  include MP3, MPEG, and WAV. Gemini supports a broader set of audio
-  types.
-- **Video**: Gemini supports video understanding. See supported formats
-  in Google’s docs:
-  https://ai.google.dev/gemini-api/docs/video-understanding#supported-formats
+- **Audio**: GPT-6.3 Astra on OpenAI Responses supports WAV, MP3, M4A,
+  Ogg, and audio WebM (`.weba` for local files). Gemini also accepts
+  audio.
+- **Video**: GPT-6.3 Astra on OpenAI Responses and Gemini support video
+  understanding. See [Gemini’s supported
+  formats](https://ai.google.dev/gemini-api/docs/video-understanding#supported-formats).
+
+#### Audio and video with GPT-6.3 Astra
+
+Set `provider: openai` and `model: gpt-6.3-astra` in your interlocutor,
+then link to the recording as usual:
+
+``` markdown
+What interrupted the speaker? [Recording](./interview.mp3)
+What changes around 0:15? [Video](./demo.mp4)
+```
+
+Lectic sends small audio clips inline. It uploads larger audio files and
+videos through OpenAI’s Files API and enables OpenAI’s `video_read` tool
+when a video is in context. Audio clips are limited to 20 minutes; see
+OpenAI’s [audio
+limits](https://developers.openai.com/api/docs/guides/audio-understanding#formats-and-limits)
+for size and per-request limits. Astra media support uses the public
+Responses API, not `provider: codex`.
+
+### Reusing uploads across turns
+
+Lectic caches uploads **by default**. For example, if you ask several
+questions about a large PDF, Lectic sends its file ID instead of
+uploading it again each turn. This saves bandwidth, not model input
+charges.
+
+The cutoff is **1 MiB** per attachment, measured after any PDF page
+selection. Only formats already supported by the selected provider
+qualify:
+
+- **OpenAI Responses** (`openai`): PDFs, images and plain text. GPT-6.3
+  Astra also caches large audio and videos of any size. Uploads expire
+  one hour after creation, or 25 hours with
+  `thinking_effort: persistent`. Lectic reserves the full 24-hour
+  deadline before reusing a persistent upload.
+- **Anthropic** (`anthropic`): PDFs, images and plain text, with a
+  one-hour expiry. The [Files
+  API](https://platform.claude.com/docs/en/build-with-claude/files)
+  makes files available across the Anthropic workspace and is **not**
+  eligible for zero data retention. Bedrock keeps sending files inline.
+- **Gemini Developer API** (`gemini`): PDFs, images, plain text, and
+  audio and video of any size. Gemini’s [Files
+  API](https://ai.google.dev/gemini-api/docs/files) retains uploads for
+  48 hours.
+
+To avoid retaining new uploads across turns, set `upload_cache: false`
+on the interlocutor in `lectic.yaml` or the `.lec` header:
+
+``` yaml
+interlocutor:
+  name: Assistant
+  prompt: Help me review this document.
+  provider: anthropic
+  upload_cache: false
+```
+
+With caching off, Lectic sends attachments inline except when Astra
+requires an upload (videos and audio too large to inline). Lectic tries
+to delete those uploads at the end of generation. This setting is
+separate from Anthropic’s `nocache`, which controls prompt caching.
+
+Lectic still reads the attachment on each turn. It matches the bytes and
+media type across conversations using the same provider endpoint and
+credentials. It checks the file with the provider before reuse and
+uploads again if the file is missing or close to expiry. Reuse does not
+extend expiry.
+
+The local cache under `$LECTIC_CACHE/uploads/` contains only hashes,
+file IDs and expiry times. You can remove it without editing the
+conversation. Clearing it or turning caching off does **not** delete
+existing uploads from the provider.
 
 ### URI Schemes
 
@@ -4488,8 +4573,8 @@ Provider docs:
 
 Lectic handles provider conformance for you:
 
-- OpenAI providers (`openai`, `openai/chat`): Lectic rewrites schemas
-  for strict mode compatibility.
+- OpenAI (`openai`): Lectic rewrites schemas for strict mode
+  compatibility.
 - Anthropic providers (`anthropic`, `anthropic/bedrock`): Lectic also
   transforms schemas for Anthropic’s structured-output subset.
 
@@ -5000,16 +5085,21 @@ configuration.
 ### Model Configuration
 
 - `provider`: The LLM provider to use. Supported values include
-  `anthropic`, `anthropic/bedrock`, `openai` (Responses API),
-  `openai/chat` (legacy Chat Completions), `gemini`, `ollama`, and
-  `openrouter`.
-- `model`: The specific model to use, e.g., `claude-sonnet-4-6`.
+  `anthropic`, `anthropic/bedrock`, `codex`, `openai` (Responses API),
+  `gemini`, `ollama`, and `openrouter`.
+
+- `model`: The specific model to use. If omitted, Lectic uses the
+  [provider default](../06_providers_and_models.qmd#default-models).
+
 - `account`: Optional credential selector. For API-key based providers,
   this is the API key to use and it may also be loaded from `file:` or
   `exec:`. For `provider: codex`, this selects a named Codex login so
   you can keep separate credentials per account.
+
 - `temperature`: A number between 0 and 1 controlling the randomness of
-  the output. Anthropic and Anthropic/Bedrock ignore this setting.
+  the output. Anthropic and Anthropic/Bedrock ignore this setting. Omit
+  it for GPT-6.2 Sol.
+
 - `max_tokens`: The maximum number of tokens to generate per model
   request. Anthropic and Anthropic/Bedrock require a cap. If
   `max_tokens` is unset, Lectic follows Claude Code’s model-based
@@ -5022,30 +5112,52 @@ configuration.
   error, but `--inplace` leaves the original conversation file
   unchanged. Other providers use their own defaults when `max_tokens` is
   omitted.
-- `max_tool_use`: The maximum number of tool calls the LLM is allowed to
-  make in a single turn.
+
+- `max_tool_use`: The maximum number of tool-use rounds in a turn
+  (default: 10). One round can contain several calls.
+
 - `thinking_effort`: Optional hint about how much effort to spend
-  reasoning. One of `none`, `low`, `medium`, `high`, `xhigh`, or `max`.
-  Supported values vary by provider and model. Newer OpenAI and Codex
-  models support `xhigh`; GPT-5.6 Sol also supports `max`. Anthropic
-  models with adaptive thinking support `max`, and newer model families
-  may also support `xhigh`. Gemini supports values through `high`; use
-  `thinking_budget` when an exact Gemini thinking-token budget is
-  required.
-- `thinking_budget`: Optional integer token budget for providers that
-  support structured thinking phases (Anthropic, Anthropic/Bedrock,
-  Gemini). Ignored by the `openai` and `openai/chat` providers.
+  reasoning. One of `none`, `low`, `medium`, `high`, `xhigh`, `max`, or
+  `persistent`. Supported values vary by provider and model. Newer
+  OpenAI and Codex models support `xhigh`; GPT-5.6 Sol also supports
+  `max`. Anthropic models with adaptive thinking support `max`, and
+  newer model families may also support `xhigh`. Sonnet 5.5 and GPT-6.2
+  Sol do not accept `none`. Gemini supports values through `high`.
+
+  `persistent` enables OpenAI’s [persistent reasoning
+  beta](https://developers.openai.com/api/docs/guides/persistent-reasoning)
+  for `provider: openai` with `model: gpt-6.3-astra`. It replaces fixed
+  reasoning effort and gives the model a 24-hour deadline, including
+  time spent in tools. This can increase token usage and cost. The
+  deadline is not a guarantee that a connection will stay open that
+  long. Lectic streams the turn in the foreground and does not resume it
+  after interruption. Normal tool-use and output limits still apply.
+
+- `thinking_budget`: Optional integer token budget for older Anthropic
+  and Anthropic/Bedrock models with manual thinking support. Sonnet 5.5
+  rejects manual budgets. Other backends ignore this field. Use
+  `thinking_effort` for Sonnet 5.5 and Gemini.
+
 - `verbosity`: Optional control for the length and level of detail in
   the final answer. One of `low`, `medium`, or `high`. This is sent as a
-  native request option by `openai`, `openai/chat`, and `codex`. It is
-  forwarded to OpenRouter’s OpenAI-compatible API, where support depends
-  on the selected model and route. Anthropic, Anthropic/Bedrock, Gemini,
-  and Ollama have no equivalent request control; Lectic reports an error
+  native request option by `openai` and `codex`. It is forwarded to
+  OpenRouter’s OpenAI-compatible API, where support depends on the
+  selected model and route. Anthropic, Anthropic/Bedrock, Gemini, and
+  Ollama have no equivalent request control; Lectic reports an error
   rather than approximating it with a prompt or token limit.
+
 - `service_tier`: Optional processing-tier preference. One of `auto`,
   `default`, `standard`, `flex`, or `priority`. The exact mapping
   depends on the provider; see [Service-tier
   mappings](#service-tier-mappings).
+
+- `upload_cache`: Optional boolean, default `true`. Reuse expiring
+  uploads for supported large attachments on OpenAI Responses, direct
+  Anthropic and the Gemini Developer API. Set to `false` to opt out. See
+  [Upload
+  caching](../context_management/01_external_content.qmd#upload-cache)
+  for retention and privacy details.
+
 - `nocache`: Optional boolean. If `true`, disables prompt caching on the
   Anthropic provider. Defaults to `false`.
 
@@ -5056,8 +5168,8 @@ on-demand tier. `default` explicitly selects the provider’s default or
 standard routing, while `auto` lets the provider choose when it has a
 separate automatic mode.
 
-- `openai` and `openai/chat`: `auto` is unchanged; `default` and
-  `standard` become `default`; `flex` and `priority` are unchanged.
+- `openai`: `auto` is unchanged; `default` and `standard` become
+  `default`; `flex` and `priority` are unchanged.
 - `codex`: `auto` leaves the model default in place; `default` and
   `standard` become `default`; `flex` and `priority` are unchanged.
 - `gemini`: `auto` and `default` select Gemini’s unspecified/default
@@ -5087,23 +5199,12 @@ first one it finds:
 
 1.  ANTHROPIC_API_KEY → `anthropic`
 2.  GEMINI_API_KEY → `gemini`
-3.  OPENAI_API_KEY → `openai/chat`
+3.  OPENAI_API_KEY → `openai` (Responses API)
 4.  OPENROUTER_API_KEY → `openrouter`
-
-Note that `OPENAI_API_KEY` auto-selects `openai/chat` (the legacy Chat
-Completions API), **not** `openai` (the Responses API). If you want the
-Responses API, set `provider: openai` explicitly.
 
 AWS credentials for Bedrock are not considered for auto‑selection. If
 you want Anthropic via Bedrock, set `provider: anthropic/bedrock`
 explicitly and ensure your AWS environment is configured.
-
-OpenAI has two provider options:
-
-- `openai` uses the Responses API. You’ll want this for native tools
-  like search and code.
-- `openai/chat` uses the legacy Chat Completions API. You’ll need this
-  for certain audio workflows that still require chat‑style models.
 
 For a more detailed discussion of provider and model options, see
 [Providers and Models](../06_providers_and_models.qmd).
@@ -5459,6 +5560,12 @@ The LSP suggests completions as you type:
   kinds (`exec`, `sqlite`, `mcp_command`, `native`, etc.).
 
 Completions are case-insensitive and respect any prefix you’ve typed.
+Interlocutor fields and values reflect the merged configuration. For
+example, Gemini’s `thinking_effort` suggestions stop at `high`, and
+`persistent` is available with `provider: openai` and
+`model: gpt-6.3-astra`. If the provider is unknown, the server keeps the
+full list. Suggestions reflect what Lectic can send, not a guarantee of
+support for a particular model or account.
 
 ### Diagnostics
 
@@ -5467,6 +5574,11 @@ The server catches errors before you run the file:
 - **YAML syntax errors**: Malformed frontmatter is flagged immediately.
 - **Missing required fields**: An interlocutor without a `name` or
   `prompt` triggers an error.
+- **Provider settings**: Settings rejected by Lectic or a known default
+  model (such as `verbosity` on Gemini or `thinking_budget` on Sonnet
+  5.5) are errors. Settings Lectic ignores (such as `temperature` on
+  Anthropic) are warnings. If a local provider or model change conflicts
+  with an inherited setting, look for the diagnostic on the override.
 - **Unknown properties**: A typo like `promt` instead of `prompt` shows
   a warning.
 - **Duplicate names**: If you define two interlocutors or macros with
@@ -5505,8 +5617,35 @@ fold label is displayed depends on the editor.
 
 Hover over elements to see documentation:
 
+- **Interlocutor fields**: Hover on a property such as `max_tokens` to
+  see its purpose, defaults and provider-specific constraints.
+
+- **Interlocutor names**: Hover on the value of `name:` or `agent:`, the
+  name in `:ask[Name]` or `:aside[Name]`, or a `:::Name` opener. The
+  summary shows the current provider, model, limits, configured
+  controls, tools, hooks, sandbox settings and source locations in merge
+  order. It does not reconstruct the settings used for a past reply.
+
+  Tool names include tools from nested kits. An MCP entry represents a
+  server, not the tools it might expose at runtime. Unnamed tools show
+  their kind, and unnamed hooks show their events. Speaker and global
+  hooks appear separately. Long lists end with the number omitted.
+
+  The sandbox default applies to exec tools and local MCP servers. A
+  speaker setting takes precedence over the header. Tools with their own
+  overrides are listed separately, including `sandbox: ""` (disabled).
+  Use `sandbox: {use: project}` with `sandbox_defs` to show the name
+  `project` instead of an inline wrapper. The hover describes
+  configuration, not the permissions enforced by the wrapper.
+
+  The server resolves imports and expands kits without running `exec:`
+  sources, loading credentials, or starting tools. Automatic provider
+  selection uses the server’s environment.
+
 - **Directives**: Hover on built-in directives to see what they do.
+
 - **Macros**: Hover on a macro directive to preview its expansion.
+
 - **Tool calls**: Hover on a `<tool-call>` block to see a summary.
 
 ### Go to Definition
@@ -5742,7 +5881,7 @@ Provider docs for schema support and limitations:
 - Anthropic:
   <https://platform.claude.com/docs/en/build-with-claude/structured-outputs>
 
-### OpenAI providers (`openai`, `openai/chat`)
+### OpenAI (`openai`)
 
 OpenAI strict mode has extra constraints. Lectic adapts your schema
 automatically for compatibility:
@@ -6740,7 +6879,7 @@ tools:
   and it cannot be combined with other (non-native) tools.
 - **Anthropic**: Supports `search` only.
 - **OpenAI**: Supports both `search` and `code` via the `openai`
-  provider (not the legacy `openai/chat` provider).
+  provider.
 - **Codex**: Supports both `search` and `code` via the `codex` provider
   (ChatGPT subscription, Codex backend).
 

@@ -81,7 +81,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-062162996dd106a7065e301ada5132b1.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-7897a982fb2bf72e5ce8d0c39ca7a929.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "sidebar",
   "copy-button": false,
@@ -479,7 +479,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><strong>YAML header fields</strong>: In the frontmatter, get suggestions for interlocutor properties (<code>provider</code>, <code>model</code>, <code>thinking_effort</code>, <code>verbosity</code>, <code>service_tier</code>, etc.), enum values for those controls, tool types, kit names, model names, and <code>use:</code> reference values (<code>hook_defs</code>, <code>env_defs</code>, <code>sandbox_defs</code>).</li>
 <li><strong>Tool types</strong>: Type <code>-</code> inside a <code>tools:</code> array to see available tool kinds (<code>exec</code>, <code>sqlite</code>, <code>mcp_command</code>, <code>native</code>, etc.).</li>
 </ul>
-<p>Completions are case-insensitive and respect any prefix you’ve typed.</p>
+<p>Completions are case-insensitive and respect any prefix you’ve typed. Interlocutor fields and values reflect the merged configuration. For example, Gemini’s <code>thinking_effort</code> suggestions stop at <code>high</code>, and <code>persistent</code> is available with <code>provider: openai</code> and <code>model: gpt-6.3-astra</code>. If the provider is unknown, the server keeps the full list. Suggestions reflect what Lectic can send, not a guarantee of support for a particular model or account.</p>
 </section>
 <section id="diagnostics" class="level3">
 <h3 class="anchored" data-anchor-id="diagnostics">Diagnostics</h3>
@@ -487,6 +487,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <ul>
 <li><strong>YAML syntax errors</strong>: Malformed frontmatter is flagged immediately.</li>
 <li><strong>Missing required fields</strong>: An interlocutor without a <code>name</code> or <code>prompt</code> triggers an error.</li>
+<li><strong>Provider settings</strong>: Settings rejected by Lectic or a known default model (such as <code>verbosity</code> on Gemini or <code>thinking_budget</code> on Sonnet 5.5) are errors. Settings Lectic ignores (such as <code>temperature</code> on Anthropic) are warnings. If a local provider or model change conflicts with an inherited setting, look for the diagnostic on the override.</li>
 <li><strong>Unknown properties</strong>: A typo like <code>promt</code> instead of <code>prompt</code> shows a warning.</li>
 <li><strong>Duplicate names</strong>: If you define two interlocutors or macros with the same name, the LSP warns you. (The later definition wins at runtime.)</li>
 </ul>
@@ -509,9 +510,14 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h3 class="anchored" data-anchor-id="hover-information">Hover Information</h3>
 <p>Hover over elements to see documentation:</p>
 <ul>
-<li><strong>Directives</strong>: Hover on built-in directives to see what they do.</li>
-<li><strong>Macros</strong>: Hover on a macro directive to preview its expansion.</li>
-<li><strong>Tool calls</strong>: Hover on a <code>&lt;tool-call&gt;</code> block to see a summary.</li>
+<li><p><strong>Interlocutor fields</strong>: Hover on a property such as <code>max_tokens</code> to see its purpose, defaults and provider-specific constraints.</p></li>
+<li><p><strong>Interlocutor names</strong>: Hover on the value of <code>name:</code> or <code>agent:</code>, the name in <code>:ask[Name]</code> or <code>:aside[Name]</code>, or a <code>:::Name</code> opener. The summary shows the current provider, model, limits, configured controls, tools, hooks, sandbox settings and source locations in merge order. It does not reconstruct the settings used for a past reply.</p>
+<p>Tool names include tools from nested kits. An MCP entry represents a server, not the tools it might expose at runtime. Unnamed tools show their kind, and unnamed hooks show their events. Speaker and global hooks appear separately. Long lists end with the number omitted.</p>
+<p>The sandbox default applies to exec tools and local MCP servers. A speaker setting takes precedence over the header. Tools with their own overrides are listed separately, including <code>sandbox: ""</code> (disabled). Use <code>sandbox: {use: project}</code> with <code>sandbox_defs</code> to show the name <code>project</code> instead of an inline wrapper. The hover describes configuration, not the permissions enforced by the wrapper.</p>
+<p>The server resolves imports and expands kits without running <code>exec:</code> sources, loading credentials, or starting tools. Automatic provider selection uses the server’s environment.</p></li>
+<li><p><strong>Directives</strong>: Hover on built-in directives to see what they do.</p></li>
+<li><p><strong>Macros</strong>: Hover on a macro directive to preview its expansion.</p></li>
+<li><p><strong>Tool calls</strong>: Hover on a <code>&lt;tool-call&gt;</code> block to see a summary.</p></li>
 </ul>
 </section>
 <section id="go-to-definition" class="level3">

@@ -81,7 +81,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-062162996dd106a7065e301ada5132b1.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-7897a982fb2bf72e5ce8d0c39ca7a929.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "sidebar",
   "copy-button": false,
@@ -403,6 +403,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#content-references-via-markdown-links" id="toc-content-references-via-markdown-links" class="nav-link" data-scroll-target="#content-references-via-markdown-links">Content References via Markdown Links</a>
   <ul class="collapse">
   <li><a href="#supported-content-types" id="toc-supported-content-types" class="nav-link" data-scroll-target="#supported-content-types">Supported Content Types</a></li>
+  <li><a href="#upload-cache" id="toc-upload-cache" class="nav-link" data-scroll-target="#upload-cache">Reusing uploads across turns</a></li>
   <li><a href="#uri-schemes" id="toc-uri-schemes" class="nav-link" data-scroll-target="#uri-schemes">URI Schemes</a></li>
   <li><a href="#pdf-page-selection" id="toc-pdf-page-selection" class="nav-link" data-scroll-target="#pdf-page-selection">PDF Page Selection</a></li>
   </ul></li>
@@ -446,9 +447,35 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><strong>Text</strong>: Plain text files are included directly.</li>
 <li><strong>Images</strong>: PNG, JPEG, GIF, and WebP images are supported.</li>
 <li><strong>PDFs</strong>: Content from PDF files can be extracted (requires a provider that supports PDF ingestion, such as Anthropic, Gemini, or OpenAI).</li>
-<li><strong>Audio</strong>: Gemini and OpenAI support audio inputs. For OpenAI, use <code>provider: openai/chat</code> with an audio‑capable model; supported formats include MP3, MPEG, and WAV. Gemini supports a broader set of audio types.</li>
-<li><strong>Video</strong>: Gemini supports video understanding. See supported formats in Google’s docs: https://ai.google.dev/gemini-api/docs/video-understanding#supported-formats</li>
+<li><strong>Audio</strong>: GPT-6.3 Astra on OpenAI Responses supports WAV, MP3, M4A, Ogg, and audio WebM (<code>.weba</code> for local files). Gemini also accepts audio.</li>
+<li><strong>Video</strong>: GPT-6.3 Astra on OpenAI Responses and Gemini support video understanding. See <a href="https://ai.google.dev/gemini-api/docs/video-understanding#supported-formats">Gemini’s supported formats</a>.</li>
 </ul>
+<section id="audio-and-video-with-gpt-6.3-astra" class="level4">
+<h4 class="anchored" data-anchor-id="audio-and-video-with-gpt-6.3-astra">Audio and video with GPT-6.3 Astra</h4>
+<p>Set <code>provider: openai</code> and <code>model: gpt-6.3-astra</code> in your interlocutor, then link to the recording as usual:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>What interrupted the speaker? <span class="co">[</span><span class="ot">Recording</span><span class="co">](./interview.mp3)</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>What changes around 0:15? <span class="co">[</span><span class="ot">Video</span><span class="co">](./demo.mp4)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Lectic sends small audio clips inline. It uploads larger audio files and videos through OpenAI’s Files API and enables OpenAI’s <code>video_read</code> tool when a video is in context. Audio clips are limited to 20 minutes; see OpenAI’s <a href="https://developers.openai.com/api/docs/guides/audio-understanding#formats-and-limits">audio limits</a> for size and per-request limits. Astra media support uses the public Responses API, not <code>provider: codex</code>.</p>
+</section>
+</section>
+<section id="upload-cache" class="level3">
+<h3 class="anchored" data-anchor-id="upload-cache">Reusing uploads across turns</h3>
+<p>Lectic caches uploads <strong>by default</strong>. For example, if you ask several questions about a large PDF, Lectic sends its file ID instead of uploading it again each turn. This saves bandwidth, not model input charges.</p>
+<p>The cutoff is <strong>1 MiB</strong> per attachment, measured after any PDF page selection. Only formats already supported by the selected provider qualify:</p>
+<ul>
+<li><strong>OpenAI Responses</strong> (<code>openai</code>): PDFs, images and plain text. GPT-6.3 Astra also caches large audio and videos of any size. Uploads expire one hour after creation, or 25 hours with <code>thinking_effort: persistent</code>. Lectic reserves the full 24-hour deadline before reusing a persistent upload.</li>
+<li><strong>Anthropic</strong> (<code>anthropic</code>): PDFs, images and plain text, with a one-hour expiry. The <a href="https://platform.claude.com/docs/en/build-with-claude/files">Files API</a> makes files available across the Anthropic workspace and is <strong>not</strong> eligible for zero data retention. Bedrock keeps sending files inline.</li>
+<li><strong>Gemini Developer API</strong> (<code>gemini</code>): PDFs, images, plain text, and audio and video of any size. Gemini’s <a href="https://ai.google.dev/gemini-api/docs/files">Files API</a> retains uploads for 48 hours.</li>
+</ul>
+<p>To avoid retaining new uploads across turns, set <code>upload_cache: false</code> on the interlocutor in <code>lectic.yaml</code> or the <code>.lec</code> header:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode yaml code-with-copy"><code class="sourceCode yaml"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="fu">interlocutor</span><span class="kw">:</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">name</span><span class="kw">:</span><span class="at"> Assistant</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">prompt</span><span class="kw">:</span><span class="at"> Help me review this document.</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">provider</span><span class="kw">:</span><span class="at"> anthropic</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">upload_cache</span><span class="kw">:</span><span class="at"> </span><span class="ch">false</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>With caching off, Lectic sends attachments inline except when Astra requires an upload (videos and audio too large to inline). Lectic tries to delete those uploads at the end of generation. This setting is separate from Anthropic’s <code>nocache</code>, which controls prompt caching.</p>
+<p>Lectic still reads the attachment on each turn. It matches the bytes and media type across conversations using the same provider endpoint and credentials. It checks the file with the provider before reuse and uploads again if the file is missing or close to expiry. Reuse does not extend expiry.</p>
+<p>The local cache under <code>$LECTIC_CACHE/uploads/</code> contains only hashes, file IDs and expiry times. You can remove it without editing the conversation. Clearing it or turning caching off does <strong>not</strong> delete existing uploads from the provider.</p>
 </section>
 <section id="uri-schemes" class="level3">
 <h3 class="anchored" data-anchor-id="uri-schemes">URI Schemes</h3>
@@ -466,8 +493,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li>Environment variable expansion also applies to bare local paths (non‑URL links), such as <code>./$DATA_ROOT/file.txt</code>. Expansion happens before any globbing.</li>
 </ul>
 <p>You can use glob patterns to include multiple files at once. This is useful for providing the entire source code of a project as context.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">All source code</span><span class="co">](./src/**/*.ts)</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">All images in this directory</span><span class="co">](./images/*.jpg)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">All source code</span><span class="co">](./src/**/*.ts)</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="co">[</span><span class="ot">All images in this directory</span><span class="co">](./images/*.jpg)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Lectic uses Bun’s <a href="https://bun.sh/docs/api/glob">Glob API</a> for matching.</p>
 </section>
 <section id="pdf-page-selection" class="level3">
@@ -483,12 +510,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="command-output-via-cmd" class="level2">
 <h2 class="anchored" data-anchor-id="command-output-via-cmd">Command Output via <code>:cmd</code></h2>
 <p>Use <code>:cmd[...]</code> to execute a shell command and insert its output directly into your message. Think of it as a built-in <a href="../automation/01_macros.html">macro</a> that runs a command and pastes in the result.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>What can you tell me about my system? :cmd<span class="co">[</span><span class="ot">uname -a</span><span class="co">]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>What can you tell me about my system? :cmd<span class="co">[</span><span class="ot">uname -a</span><span class="co">]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>When Lectic processes this, it runs <code>uname -a</code> and replaces the <code>:cmd[...]</code> directive with the command’s output wrapped in XML:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode xml code-with-copy"><code class="sourceCode xml"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">stdout</span> <span class="ot">from=</span><span class="st">"uname -a"</span>&gt;Linux myhost 6.1.0 ...&lt;/<span class="kw">stdout</span>&gt;</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode xml code-with-copy"><code class="sourceCode xml"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">stdout</span> <span class="ot">from=</span><span class="st">"uname -a"</span>&gt;Linux myhost 6.1.0 ...&lt;/<span class="kw">stdout</span>&gt;</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>If the command fails (non-zero exit code), you get an error wrapper instead:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode xml code-with-copy"><code class="sourceCode xml"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">error</span>&gt;Something went wrong when executing a command:&lt;<span class="kw">stdout</span> <span class="ot">from=</span><span class="st">"bad-cmd"</span>&gt;</span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>&lt;/<span class="kw">stdout</span>&gt;&lt;<span class="kw">stderr</span> <span class="ot">from=</span><span class="st">"bad-cmd"</span>&gt;bad-cmd: command not found&lt;/<span class="kw">stderr</span>&gt;&lt;/<span class="kw">error</span>&gt;</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode xml code-with-copy"><code class="sourceCode xml"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">error</span>&gt;Something went wrong when executing a command:&lt;<span class="kw">stdout</span> <span class="ot">from=</span><span class="st">"bad-cmd"</span>&gt;</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>&lt;/<span class="kw">stdout</span>&gt;&lt;<span class="kw">stderr</span> <span class="ot">from=</span><span class="st">"bad-cmd"</span>&gt;bad-cmd: command not found&lt;/<span class="kw">stderr</span>&gt;&lt;/<span class="kw">error</span>&gt;</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <section id="when-cmd-runs" class="level3">
 <h3 class="anchored" data-anchor-id="when-cmd-runs">When <code>:cmd</code> runs</h3>
 <p><code>:cmd</code> directives are expanded at the beginning of each user turn. You can also expand them with an <a href="../reference/03_lsp.html">LSP</a> code action. If you want a <code>:cmd</code> directive to expand only once, you can wrap it in <code>:attach[..]</code> (see below) which will store the results in the lectic document as an attachment, or you can implement some other caching mechanism using the macro system.</p>
@@ -500,8 +527,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li>Standard Lectic environment variables like <code>LECTIC_FILE</code> are available.</li>
 <li>Line breaks inside <code>:cmd[...]</code> are ignored, so wrapped commands work:</li>
 </ul>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>:cmd[find . -name "*.ts" </span>
-<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>     <span class="pp">|</span> head -20]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>:cmd[find . -name "*.ts" </span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>     <span class="pp">|</span> head -20]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="use-cases" class="level3">
 <h3 class="anchored" data-anchor-id="use-cases">Use cases</h3>
@@ -521,26 +548,26 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><code>icon</code>: custom fold icon in LSP/editor UIs</li>
 <li><code>name</code>: custom fold label in LSP/editor UIs</li>
 </ul>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>Here's the current state of the config:</span>
-<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>:attach<span class="co">[</span><span class="ot">:config_status_macro[]</span><span class="co">]</span></span>
-<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>What do you think of this configuration?</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>Here's the current state of the config:</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>:attach<span class="co">[</span><span class="ot">:config_status_macro[]</span><span class="co">]</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>What do you think of this configuration?</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>With custom fold display metadata:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>:attach<span class="co">[</span><span class="ot">:cmd[git diff --staged]</span><span class="co">]</span>{name="staged diff" icon=""}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>:attach<span class="co">[</span><span class="ot">:cmd[git diff --staged]</span><span class="co">]</span>{name="staged diff" icon=""}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>When Lectic processes this, it creates an inline attachment that appears at the top of the assistant’s response:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode xml code-with-copy"><code class="sourceCode xml"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">inline-attachment</span> <span class="ot">kind=</span><span class="st">"attach"</span>&gt;</span>
-<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">command</span>&gt;&lt;/<span class="kw">command</span>&gt;</span>
-<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">content</span> <span class="ot">type=</span><span class="st">"text/plain"</span>&gt;</span>
-<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>┆server:</span>
-<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>┆  port: 8080</span>
-<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>┆  host: localhost</span>
-<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>&lt;/<span class="kw">content</span>&gt;</span>
-<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>&lt;/<span class="kw">inline-attachment</span>&gt;</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode xml code-with-copy"><code class="sourceCode xml"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">inline-attachment</span> <span class="ot">kind=</span><span class="st">"attach"</span>&gt;</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">command</span>&gt;&lt;/<span class="kw">command</span>&gt;</span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">content</span> <span class="ot">type=</span><span class="st">"text/plain"</span>&gt;</span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>┆server:</span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>┆  port: 8080</span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>┆  host: localhost</span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>&lt;/<span class="kw">content</span>&gt;</span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a>&lt;/<span class="kw">inline-attachment</span>&gt;</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <section id="combining-attach-with-cmd" class="level3">
 <h3 class="anchored" data-anchor-id="combining-attach-with-cmd">Combining <code>:attach</code> with <code>:cmd</code></h3>
 <p>You can compose <code>:attach</code> and <code>:cmd</code> to get the best of both worlds — run a command and store its output as an attachment:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="an">Review this diff:</span><span class="co"> :attach[:cmd[git diff --staged]]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode markdown code-with-copy"><code class="sourceCode markdown"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="an">Review this diff:</span><span class="co"> :attach[:cmd[git diff --staged]]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>This executes <code>git diff --staged</code>, then wraps the result as an inline attachment. The attachment is cached in the transcript, so re-running Lectic won’t re-execute the command.</p>
 <div class="callout callout-style-default callout-tip callout-titled">
 <div class="callout-header d-flex align-content-center">

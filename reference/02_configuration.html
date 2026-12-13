@@ -81,7 +81,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-062162996dd106a7065e301ada5132b1.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-7897a982fb2bf72e5ce8d0c39ca7a929.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "sidebar",
   "copy-button": false,
@@ -512,23 +512,25 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="model-configuration" class="level3">
 <h3 class="anchored" data-anchor-id="model-configuration">Model Configuration</h3>
 <ul>
-<li><code>provider</code>: The LLM provider to use. Supported values include <code>anthropic</code>, <code>anthropic/bedrock</code>, <code>openai</code> (Responses API), <code>openai/chat</code> (legacy Chat Completions), <code>gemini</code>, <code>ollama</code>, and <code>openrouter</code>.</li>
-<li><code>model</code>: The specific model to use, e.g., <code>claude-sonnet-4-6</code>.</li>
-<li><code>account</code>: Optional credential selector. For API-key based providers, this is the API key to use and it may also be loaded from <code>file:</code> or <code>exec:</code>. For <code>provider: codex</code>, this selects a named Codex login so you can keep separate credentials per account.</li>
-<li><code>temperature</code>: A number between 0 and 1 controlling the randomness of the output. Anthropic and Anthropic/Bedrock ignore this setting.</li>
-<li><code>max_tokens</code>: The maximum number of tokens to generate per model request. Anthropic and Anthropic/Bedrock require a cap. If <code>max_tokens</code> is unset, Lectic follows Claude Code’s model-based defaults: for example, 128,000 for Opus, Sonnet, and Haiku 5.5; 64,000 for Opus 4.6–4.8, Opus 5, and Sonnet 5; and 32,000 for Sonnet 4.6 and unrecognized model IDs. Some older models use smaller defaults. Thinking counts toward this cap, which applies separately to each pass of a tool-use turn. If the cap cuts the turn short, Lectic exits nonzero. Transcript output shows any partial reply followed by an error, but <code>--inplace</code> leaves the original conversation file unchanged. Other providers use their own defaults when <code>max_tokens</code> is omitted.</li>
-<li><code>max_tool_use</code>: The maximum number of tool calls the LLM is allowed to make in a single turn.</li>
-<li><code>thinking_effort</code>: Optional hint about how much effort to spend reasoning. One of <code>none</code>, <code>low</code>, <code>medium</code>, <code>high</code>, <code>xhigh</code>, or <code>max</code>. Supported values vary by provider and model. Newer OpenAI and Codex models support <code>xhigh</code>; GPT-5.6 Sol also supports <code>max</code>. Anthropic models with adaptive thinking support <code>max</code>, and newer model families may also support <code>xhigh</code>. Gemini supports values through <code>high</code>; use <code>thinking_budget</code> when an exact Gemini thinking-token budget is required.</li>
-<li><code>thinking_budget</code>: Optional integer token budget for providers that support structured thinking phases (Anthropic, Anthropic/Bedrock, Gemini). Ignored by the <code>openai</code> and <code>openai/chat</code> providers.</li>
-<li><code>verbosity</code>: Optional control for the length and level of detail in the final answer. One of <code>low</code>, <code>medium</code>, or <code>high</code>. This is sent as a native request option by <code>openai</code>, <code>openai/chat</code>, and <code>codex</code>. It is forwarded to OpenRouter’s OpenAI-compatible API, where support depends on the selected model and route. Anthropic, Anthropic/Bedrock, Gemini, and Ollama have no equivalent request control; Lectic reports an error rather than approximating it with a prompt or token limit.</li>
-<li><code>service_tier</code>: Optional processing-tier preference. One of <code>auto</code>, <code>default</code>, <code>standard</code>, <code>flex</code>, or <code>priority</code>. The exact mapping depends on the provider; see <a href="#service-tier-mappings">Service-tier mappings</a>.</li>
-<li><code>nocache</code>: Optional boolean. If <code>true</code>, disables prompt caching on the Anthropic provider. Defaults to <code>false</code>.</li>
+<li><p><code>provider</code>: The LLM provider to use. Supported values include <code>anthropic</code>, <code>anthropic/bedrock</code>, <code>codex</code>, <code>openai</code> (Responses API), <code>gemini</code>, <code>ollama</code>, and <code>openrouter</code>.</p></li>
+<li><p><code>model</code>: The specific model to use. If omitted, Lectic uses the <a href="../06_providers_and_models.html#default-models">provider default</a>.</p></li>
+<li><p><code>account</code>: Optional credential selector. For API-key based providers, this is the API key to use and it may also be loaded from <code>file:</code> or <code>exec:</code>. For <code>provider: codex</code>, this selects a named Codex login so you can keep separate credentials per account.</p></li>
+<li><p><code>temperature</code>: A number between 0 and 1 controlling the randomness of the output. Anthropic and Anthropic/Bedrock ignore this setting. Omit it for GPT-6.2 Sol.</p></li>
+<li><p><code>max_tokens</code>: The maximum number of tokens to generate per model request. Anthropic and Anthropic/Bedrock require a cap. If <code>max_tokens</code> is unset, Lectic follows Claude Code’s model-based defaults: for example, 128,000 for Opus, Sonnet, and Haiku 5.5; 64,000 for Opus 4.6–4.8, Opus 5, and Sonnet 5; and 32,000 for Sonnet 4.6 and unrecognized model IDs. Some older models use smaller defaults. Thinking counts toward this cap, which applies separately to each pass of a tool-use turn. If the cap cuts the turn short, Lectic exits nonzero. Transcript output shows any partial reply followed by an error, but <code>--inplace</code> leaves the original conversation file unchanged. Other providers use their own defaults when <code>max_tokens</code> is omitted.</p></li>
+<li><p><code>max_tool_use</code>: The maximum number of tool-use rounds in a turn (default: 10). One round can contain several calls.</p></li>
+<li><p><code>thinking_effort</code>: Optional hint about how much effort to spend reasoning. One of <code>none</code>, <code>low</code>, <code>medium</code>, <code>high</code>, <code>xhigh</code>, <code>max</code>, or <code>persistent</code>. Supported values vary by provider and model. Newer OpenAI and Codex models support <code>xhigh</code>; GPT-5.6 Sol also supports <code>max</code>. Anthropic models with adaptive thinking support <code>max</code>, and newer model families may also support <code>xhigh</code>. Sonnet 5.5 and GPT-6.2 Sol do not accept <code>none</code>. Gemini supports values through <code>high</code>.</p>
+<p><code>persistent</code> enables OpenAI’s <a href="https://developers.openai.com/api/docs/guides/persistent-reasoning">persistent reasoning beta</a> for <code>provider: openai</code> with <code>model: gpt-6.3-astra</code>. It replaces fixed reasoning effort and gives the model a 24-hour deadline, including time spent in tools. This can increase token usage and cost. The deadline is not a guarantee that a connection will stay open that long. Lectic streams the turn in the foreground and does not resume it after interruption. Normal tool-use and output limits still apply.</p></li>
+<li><p><code>thinking_budget</code>: Optional integer token budget for older Anthropic and Anthropic/Bedrock models with manual thinking support. Sonnet 5.5 rejects manual budgets. Other backends ignore this field. Use <code>thinking_effort</code> for Sonnet 5.5 and Gemini.</p></li>
+<li><p><code>verbosity</code>: Optional control for the length and level of detail in the final answer. One of <code>low</code>, <code>medium</code>, or <code>high</code>. This is sent as a native request option by <code>openai</code> and <code>codex</code>. It is forwarded to OpenRouter’s OpenAI-compatible API, where support depends on the selected model and route. Anthropic, Anthropic/Bedrock, Gemini, and Ollama have no equivalent request control; Lectic reports an error rather than approximating it with a prompt or token limit.</p></li>
+<li><p><code>service_tier</code>: Optional processing-tier preference. One of <code>auto</code>, <code>default</code>, <code>standard</code>, <code>flex</code>, or <code>priority</code>. The exact mapping depends on the provider; see <a href="#service-tier-mappings">Service-tier mappings</a>.</p></li>
+<li><p><code>upload_cache</code>: Optional boolean, default <code>true</code>. Reuse expiring uploads for supported large attachments on OpenAI Responses, direct Anthropic and the Gemini Developer API. Set to <code>false</code> to opt out. See <a href="../context_management/01_external_content.html#upload-cache">Upload caching</a> for retention and privacy details.</p></li>
+<li><p><code>nocache</code>: Optional boolean. If <code>true</code>, disables prompt caching on the Anthropic provider. Defaults to <code>false</code>.</p></li>
 </ul>
 <section id="service-tier-mappings" class="level4">
 <h4 class="anchored" data-anchor-id="service-tier-mappings">Service-tier mappings</h4>
 <p>Lectic treats <code>standard</code> as a portable spelling for a provider’s normal on-demand tier. <code>default</code> explicitly selects the provider’s default or standard routing, while <code>auto</code> lets the provider choose when it has a separate automatic mode.</p>
 <ul>
-<li><code>openai</code> and <code>openai/chat</code>: <code>auto</code> is unchanged; <code>default</code> and <code>standard</code> become <code>default</code>; <code>flex</code> and <code>priority</code> are unchanged.</li>
+<li><code>openai</code>: <code>auto</code> is unchanged; <code>default</code> and <code>standard</code> become <code>default</code>; <code>flex</code> and <code>priority</code> are unchanged.</li>
 <li><code>codex</code>: <code>auto</code> leaves the model default in place; <code>default</code> and <code>standard</code> become <code>default</code>; <code>flex</code> and <code>priority</code> are unchanged.</li>
 <li><code>gemini</code>: <code>auto</code> and <code>default</code> select Gemini’s unspecified/default tier; <code>standard</code>, <code>flex</code>, and <code>priority</code> map directly.</li>
 <li><code>anthropic</code>: <code>auto</code> and <code>priority</code> become <code>auto</code>; <code>default</code> and <code>standard</code> become <code>standard_only</code>; <code>flex</code> is rejected.</li>
@@ -545,16 +547,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <ol type="1">
 <li>ANTHROPIC_API_KEY → <code>anthropic</code></li>
 <li>GEMINI_API_KEY → <code>gemini</code></li>
-<li>OPENAI_API_KEY → <code>openai/chat</code></li>
+<li>OPENAI_API_KEY → <code>openai</code> (Responses API)</li>
 <li>OPENROUTER_API_KEY → <code>openrouter</code></li>
 </ol>
-<p>Note that <code>OPENAI_API_KEY</code> auto-selects <code>openai/chat</code> (the legacy Chat Completions API), <strong>not</strong> <code>openai</code> (the Responses API). If you want the Responses API, set <code>provider: openai</code> explicitly.</p>
 <p>AWS credentials for Bedrock are not considered for auto‑selection. If you want Anthropic via Bedrock, set <code>provider: anthropic/bedrock</code> explicitly and ensure your AWS environment is configured.</p>
-<p>OpenAI has two provider options:</p>
-<ul>
-<li><code>openai</code> uses the Responses API. You’ll want this for native tools like search and code.</li>
-<li><code>openai/chat</code> uses the legacy Chat Completions API. You’ll need this for certain audio workflows that still require chat‑style models.</li>
-</ul>
 <p>For a more detailed discussion of provider and model options, see <a href="../06_providers_and_models.html">Providers and Models</a>.</p>
 </section>
 </section>
