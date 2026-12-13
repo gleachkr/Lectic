@@ -1,0 +1,7 @@
+hooks:
+  - name: queued_messages
+    on: [user_message, assistant_message]
+    inline: true
+    env:
+      QUEUE_PLUGIN_PATH: local:./lectic-queue.ts
+    do: '"$QUEUE_PLUGIN_PATH" --drain'
