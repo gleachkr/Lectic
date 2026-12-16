@@ -88,6 +88,11 @@ Plug 'gleachkr/lectic', { 'rtp': 'extra/lectic.nvim' }
 | `<localleader>c` | Normal | Cancel generation |
 | `<localleader>e` | Visual | Explain selection |
 
+Each Neovim buffer can run one submission at a time. Start another in a
+different buffer without waiting for the first to finish. `<localleader>c`
+cancels only the current buffer's submission. Hiding a buffer keeps its
+response streaming; unloading or wiping it cancels the submission.
+
 Customize with:
 
 ```lua

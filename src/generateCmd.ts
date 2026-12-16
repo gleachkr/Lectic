@@ -140,6 +140,7 @@ export async function generate() {
   let exitCode = 0
   let headerPrinted = false
   let blockClosed = false
+  let assistantRaw = ""
   let finalizePromise: Promise<void> | undefined
   let terminalPromise: Promise<void> | undefined
   let result: ParsedMessage | undefined
@@ -236,7 +237,9 @@ export async function generate() {
       runErrorMessage = `Interrupted by ${signal}`
 
       void (async () => {
-        await closeOutputBlock(footer)
+        // A signal can interrupt prose before the backend emits its gap.
+        const midLine = assistantRaw !== "" && !assistantRaw.endsWith("\n")
+        await closeOutputBlock(midLine ? `\n\n${footer}` : footer)
         let toolHookError: unknown
         try {
           hookRunner.emitInterruptedToolUsePost(signal)
@@ -300,7 +303,6 @@ export async function generate() {
       headerPrinted = true
     }
 
-    let assistantRaw = ""
     let cleanNeedsSeparator = false
     let backendError: Error | undefined
     const privateBlocks: PrivateBlock[] = []

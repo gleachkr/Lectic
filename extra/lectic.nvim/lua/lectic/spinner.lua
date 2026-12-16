@@ -5,11 +5,10 @@ vim.api.nvim_set_hl(0, 'LecticSpinner', {
     default = true
 })
 
-function M.create_spinner(ns_id)
-    local buf = vim.api.nvim_get_current_buf()
+function M.create_spinner(buf, ns_id)
     local steps = vim.g.lectic_spinner_steps or { "▌","▀","▐","▄"}
     local cur_step = 1
-    local timer = vim.uv.new_timer()
+    local timer = assert(vim.uv.new_timer())
     local enclosed_line
     local id
     return {
@@ -17,7 +16,7 @@ function M.create_spinner(ns_id)
             timer:stop()
             timer:close()
             enclosed_line = 0
-            if id and vim.api.nvim_buf_is_loaded(buf) then
+            if id and vim.api.nvim_buf_is_valid(buf) then
                 vim.api.nvim_buf_del_extmark(buf, ns_id, id)
             end
         end,

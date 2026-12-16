@@ -103,6 +103,17 @@ vim.g.lectic_spinner_steps = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", 
 7.  To interrupt an LLM that's generating text, use the cancel submit mapping
     (default `<localleader>c`).
 
+## Concurrent conversations
+
+You can submit several buffers at once. Each has its own stream and
+spinner. `<localleader>c` cancels only the current buffer's submission.
+Two splits or tabs showing the same buffer share one submission; a second
+`:Lectic` warns instead of starting another process.
+
+Hiding a buffer keeps it running. Unloading or wiping it cancels its
+submission. Once the response finishes, `u` undoes it in one step, even
+if you worked in another buffer while it streamed.
+
 ## Working Directory
 
 When `lectic` is executed, the plugin ensures that the command runs in the same 
@@ -153,12 +164,14 @@ open a floating window, or trigger a custom autocmd. See the
 [hooks documentation](https://gleachkr.github.io/Lectic/automation/02_hooks.html) for 
 more details on available hook events and environment variables.
 
-## Testing streamed folds
+## Testing
 
-From the repository root, run the stream parser test with:
+From the repository root, run the headless tests with:
 
 ```sh
+nvim --headless -u NONE -i NONE -l extra/lectic.nvim/tests/bridge.lua
 nvim --headless -u NONE -i NONE -l extra/lectic.nvim/tests/stream.lua
+nvim --headless -u NONE -i NONE -l extra/lectic.nvim/tests/submit.lua
 ```
 
 To check Neovim's redraw frames, pass a built Lectic executable to the UI

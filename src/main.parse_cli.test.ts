@@ -60,11 +60,7 @@ async function waitForExists(path: string, timeoutMs = 1000): Promise<boolean> {
     return existsSync(path)
 }
 
-function writeOpenAIResponse(
-    res: ServerResponse,
-    text: string,
-    tool?: { name: string; argv: string[] }
-): void {
+function startOpenAIResponse(res: ServerResponse, text: string) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream' })
     const emit = (event: object) => res.write(`data: ${JSON.stringify(event)}\n\n`)
     const part = { type: 'output_text', text, annotations: [] }
@@ -79,6 +75,15 @@ function writeOpenAIResponse(
         item_id: message.id, content_index: 0, part: { ...part, text: '' } })
     emit({ type: 'response.output_text.delta', output_index: 0,
         item_id: message.id, content_index: 0, delta: text })
+    return { emit, message }
+}
+
+function writeOpenAIResponse(
+    res: ServerResponse,
+    text: string,
+    tool?: { name: string; argv: string[] }
+): void {
+    const { emit, message } = startOpenAIResponse(res, text)
     emit({ type: 'response.output_item.done', output_index: 0, item: message })
     const output: object[] = [message]
     if (tool) {
@@ -543,6 +548,45 @@ Hello
         expect(result.exitCode).toBe(1)
         expect(await waitForExists(hookOut)).toBe(true)
         expect(await Bun.file(hookOut).text()).toBe('end')
+    })
+
+    it('closes the block on a new line on mid-text SIGTERM', async () => {
+        const server = createServer((_req, res) => {
+            startOpenAIResponse(res, 'partial') // Leave the stream open.
+        })
+        const baseURL = await listenForOpenAI(server)
+        const main = resolve(import.meta.dir, 'main.ts')
+        const proc = Bun.spawn({
+            cmd: [process.execPath, main, '--format', 'block'],
+            env: {
+                ...process.env,
+                LECTIC_CONFIG: 'not-a-directory',
+                LECTIC_CACHE: join(dir, 'sigterm-cache'),
+                LECTIC_STATE: join(dir, 'sigterm-state'),
+                OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: baseURL,
+            },
+            stdin: new Blob([[
+                '---', 'interlocutor:', '  name: Assistant', '  prompt: hi',
+                '  provider: openai', '---', '', 'Hello', '',
+            ].join('\n')]),
+            stdout: 'pipe',
+        })
+        try {
+            const reader = proc.stdout.getReader()
+            const decoder = new TextDecoder()
+            let output = ''
+            while (true) {
+                const { done, value } = await waitFor(reader.read(), 3000)
+                if (done) break
+                output += decoder.decode(value)
+                if (output.endsWith('partial')) proc.kill('SIGTERM')
+            }
+            expect(await waitFor(proc.exited, 3000)).toBe(143)
+            expect(output).toBe(':::Assistant\n\npartial\n\n:::')
+        } finally {
+            if (proc.exitCode == null) proc.kill('SIGKILL')
+            await closeServer(server)
+        }
     })
 
     it.each(['block', 'jsonl'])('stops writing %s output after SIGINT', async (format) => {
