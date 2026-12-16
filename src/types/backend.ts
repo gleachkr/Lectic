@@ -679,7 +679,6 @@ export type BackendEvaluateOptions = {
   onAssistantPassText?: (text: string, info: AssistantPassInfo) => void
   onAssistantTextDelta?: (text: string) => void | Promise<void>
   onTool?: ToolObserver
-  onRunError?: (error: Error) => void
   onPrivateBlock?: (offset: number, length: number, kind: PrivateBlockKind) => void
   hookRunner?: HookExecutionTracker
 }
@@ -800,7 +799,6 @@ export abstract class Backend<TMessage, TFinal> {
       onAssistantPassText: opt?.onAssistantPassText,
       onAssistantTextDelta: opt?.onAssistantTextDelta,
       onTool: opt?.onTool,
-      onRunError: opt?.onRunError,
       onPrivateBlock: opt?.onPrivateBlock,
       hookRunner: opt?.hookRunner,
     })
@@ -873,6 +871,9 @@ export abstract class Backend<TMessage, TFinal> {
     for (;;) {
       const { chunks, final } = await this.createCompletion({ messages, lectic })
 
+      // Some SDKs reject both the iterator and the final promise. Observe
+      // the latter even if iteration throws before we reach `await final`.
+      void final.catch(() => {})
       let assistant = ""
       for await (const chunk of chunks) {
         if (chunk.kind === "text") {
@@ -931,9 +932,10 @@ export abstract class Backend<TMessage, TFinal> {
       loopCount++
 
       if (loopCount > maxToolUse + 2) {
-        opt.onRunError?.(new Error("Runaway tool use!"))
-        yield* writeBlock("<error>Runaway tool use!</error>", paragraphBreak)
-        return
+        throw new Error(
+          `Runaway tool use: stopped after ${loopCount} passes ` +
+          `(max_tool_use: ${maxToolUse}).`
+        )
       }
 
       if (resetRequested) {

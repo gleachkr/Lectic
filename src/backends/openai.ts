@@ -645,6 +645,7 @@ export class OpenAIBackend extends Backend<
         // no `output` field. Capture the raw snapshot so an SDK parser error
         // does not discard an otherwise complete response.
         let capturedSnapshot: OpenAI.Responses.Response | undefined
+        let failedResponse: OpenAI.Responses.Response | undefined
         let deadlineExpired = false
         const accumulator: OpenAI.Responses.ResponseOutputItem[] = []
         const unfinishedTextItems = new Set<number>()
@@ -659,6 +660,9 @@ export class OpenAIBackend extends Backend<
           for await (const event of stream) {
             if (event.type === "response.completed") {
               capturedSnapshot = event.response
+            }
+            if (event.type === "response.failed") {
+              failedResponse = event.response
             }
             if (event.type === "response.incomplete" &&
                 event.response.incomplete_details?.reason ===
@@ -740,6 +744,15 @@ export class OpenAIBackend extends Backend<
 
         const outcome = await finalOutcome
         const response = outcome.ok ? outcome.response : capturedSnapshot
+        // A clean end to a failed stream can still resolve finalResponse().
+        if (response?.status === "failed") failedResponse ??= response
+        if (failedResponse) {
+          const error = new OpenAI.APIError(
+            undefined, failedResponse.error ?? undefined, "Response failed", undefined
+          )
+          rejectFinal(error)
+          throw error
+        }
         if (deadlineExpired || response?.incomplete_details?.reason ===
             "reasoning_deadline_exceeded") {
           // Don't run tools or follow-up hooks for an expired turn.

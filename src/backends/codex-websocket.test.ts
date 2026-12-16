@@ -148,6 +148,33 @@ describe("codex websocket fetch", () => {
     wsFetch.close()
   })
 
+  test("reports mid-stream errors without leaking frame headers", async () => {
+    const server = startResponsesServer({
+      preludeEvents: [
+        { type: "response.created", response: { id: "resp_1", output: [] } },
+        {
+          type: "error", status_code: 403,
+          headers: { "x-request-id": "req_test", "set-cookie": "PRIVATE" },
+          error: { message: "Request Blocked", code: "model_access" },
+        },
+      ],
+    })
+    const wsFetch = createCodexWebSocketFetch()
+    try {
+      const response = await wsFetch(server.url, {
+        method: "POST",
+        body: JSON.stringify({ model: "gpt-test", stream: true, input: [] }),
+      })
+      const failure = await response.text().catch((e: Error) => e.message)
+      expect(failure).toContain("Request Blocked")
+      expect(failure).toContain("HTTP 403 Forbidden")
+      expect(failure).toContain("request ID: req_test")
+      expect(failure).not.toContain("PRIVATE")
+    } finally {
+      wsFetch.close()
+    }
+  })
+
   test("uses HTTP for non-streaming requests", async () => {
     const server = startResponsesServer()
     const wsFetch = createCodexWebSocketFetch()

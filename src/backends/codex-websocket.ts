@@ -1,3 +1,5 @@
+import { errorMessage } from "../logging/errors"
+
 const RESPONSES_WEBSOCKET_BETA = "responses_websockets=2026-02-06"
 const DEFAULT_CONNECT_TIMEOUT_MS = 15_000
 const DEFAULT_IDLE_TIMEOUT_MS = 5 * 60 * 1000
@@ -396,15 +398,22 @@ function streamResponsesWebSocket(options: StreamWebSocketOptions): {
     const event = parseJsonObject(text)
     const wrappedError = parseWrappedError(event, text)
     if (wrappedError) {
+      // After streaming starts we can't return an HTTP error response.
+      // Never use the entire frame (which includes headers) as the message.
+      const error = new Error(errorMessage({
+        ...event,
+        status: wrappedError.status,
+        requestID: wrappedError.headers?.["x-request-id"],
+      }))
       if (!emitted) {
         completed = true
         cleanup()
         options.onTerminal(event ?? { type: "error" })
         resolveFirst({ kind: "error", error: wrappedError })
-        controller?.error(new Error(wrappedError.body))
+        controller?.error(error)
         return
       }
-      invalidate(new Error(wrappedError.body))
+      invalidate(error)
       return
     }
 

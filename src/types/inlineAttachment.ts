@@ -55,11 +55,15 @@ export function serializeInlineAttachment(a: InlineAttachment): string {
 }
 
 function sanitizeInlineComment(content: string): string {
-  return content.replaceAll("-->", "-- >")
+  return content.replaceAll("-->", "-- >").replaceAll("--!>", "--! >")
 }
 
 export function serializeInlineComment(content: string): string {
   return `<!--\n${sanitizeInlineComment(content)}\n-->`
+}
+
+export function serializeErrorComment(message: string): string {
+  return `<!-- lectic-error\n${sanitizeInlineComment(message)}\n-->`
 }
 
 export function serializeInlineRecord(record: InlineRecord): string {

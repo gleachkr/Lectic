@@ -430,6 +430,86 @@ describe('main generate CLI flags', () => {
             }
         })
 
+    it('reports a blocked request without adding a turn or exposing headers', async () => {
+        const input = [
+            '---', 'interlocutor:', '  name: Assistant', '  prompt: hi',
+            '  provider: openai', '  model: gpt-test', '---', '', 'Hello',
+        ].join('\n')
+        const server = Bun.serve({
+            hostname: '127.0.0.1', port: 0,
+            fetch: () => Response.json({ error: {
+                message: 'Request Blocked', type: 'permission_denied',
+                code: 'model_access', internal: 'PRIVATE',
+            } }, {
+                status: 403,
+                headers: { 'x-request-id': 'req_test', 'set-cookie': 'PRIVATE' },
+            }),
+        })
+        const env = { OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: server.url.origin }
+        try {
+            const full = await runMain([], env, input)
+            expect(full.exitCode).toBe(1)
+            expect(full.stdout).toStartWith(`${input}\n\n<!-- lectic-error\nRequest Blocked`)
+            expect(full.stdout).toContain('HTTP 403 Forbidden')
+            expect(full.stdout).toContain('type: permission_denied; code: model_access')
+            expect(full.stdout).toContain('request ID: req_test')
+            expect(full.stdout).toContain('Provider: openai; model: gpt-test')
+            expect(full.stdout).not.toContain('PRIVATE')
+            expect(full.stdout).toEndWith('-->')
+
+            const replay = await runMain(['parse'], {}, full.stdout)
+            expect(replay.exitCode).toBe(0)
+            expect(JSON.parse(replay.stdout).messages).toHaveLength(1)
+            expect(replay.stdout).not.toContain('Request Blocked')
+
+            const jsonl = await runMain(['--format', 'jsonl'], env, input)
+            const end = readEvents(jsonl.stdout).at(-1)!
+            expect(end.status).toBe('error')
+            expect(end.error).toContain('request ID: req_test')
+            expect(end.error).not.toContain('<!--')
+        } finally {
+            await server.stop(true)
+        }
+    })
+
+    it('keeps a failed stream and a failing hook out of partial prose', async () => {
+        const input = [
+            '---', 'interlocutor:', '  name: Assistant', '  prompt: hi',
+            '  provider: openai', 'hooks:', '  - on: run_end',
+            '    do: bash -c "exit 42"', '---', '', 'Hello', '',
+        ].join('\n')
+        const server = createServer((_req, res) => {
+            const { emit } = startOpenAIResponse(res, 'Partial')
+            emit({ type: 'response.failed', response: {
+                status: 'failed', output: [], error: {
+                    code: 'server_error', message: 'Oops -->\n\n:::Unknown\n\n:::',
+                },
+            } })
+            res.end()
+        })
+        const baseURL = await listenForOpenAI(server)
+        try {
+            const result = await runMain(['--format', 'block'], {
+                OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: baseURL,
+            }, input)
+            expect(result.exitCode).toBe(1)
+            expect(result.stdout).toStartWith(
+                ':::Assistant\n\nPartial\n\n:::\n\n<!-- lectic-error\nOops -- >'
+            )
+            expect(result.stdout).toContain('code: server_error')
+            expect(result.stdout).toContain('-->\n\n<!-- lectic-error\nHook')
+            expect(result.stdout).toContain('failed for run_end with exit code 42')
+            const replay = await runMain(['parse'], {}, `${input}\n${result.stdout}`)
+            expect(replay.exitCode).toBe(0)
+            expect(JSON.parse(replay.stdout).messages).toHaveLength(2)
+            expect(replay.stdout).toContain('Partial')
+            expect(replay.stdout).not.toContain('Oops')
+            expect(replay.stdout).not.toContain('exit code')
+        } finally {
+            await closeServer(server)
+        }
+    })
+
     it('prints an Anthropic token-limit error without saving the turn', async () => {
         const file = join(dir, 'truncated.lec')
         const original = `---
@@ -492,10 +572,11 @@ Hello
             expect(result.stdout).toBe([
                 ':::Assistant', '',
                 'The answer is', '',
-                '<error>',
+                ':::', '', '<!-- lectic-error',
                 'Anthropic reached the max_tokens limit. The response is incomplete.',
                 'Raise max_tokens or lower thinking_effort if your model supports it.',
-                '</error>', '', ':::',
+                'Provider: anthropic; model: claude-opus-5-5',
+                '-->',
             ].join('\n'))
             expect(readFileSync(file, 'utf8')).toBe(original)
         } finally {

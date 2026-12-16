@@ -5,6 +5,8 @@ import { program, type OptionValues } from "commander"
 
 import { version } from "../package.json"
 import { getBackend } from "./backends/util"
+import { errorMessage, type ModelContext } from "./logging/errors"
+import { serializeErrorComment } from "./types/inlineAttachment"
 import { Logger } from "./logging/logger"
 import { parseAssistantMessage, type ParsedMessage, type PrivateBlock }
   from "./parsing/assistantContent"
@@ -41,10 +43,6 @@ function isOutputFormat(value: string): value is OutputFormat {
   return OUTPUT_FORMATS.includes(value as OutputFormat)
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
 function signalExitCode(signal: string): number {
   if (signal === "SIGINT") return 128 + 2
   if (signal === "SIGTERM") return 128 + 15
@@ -52,7 +50,7 @@ function signalExitCode(signal: string): number {
 }
 
 async function failAndExit(message: string): Promise<never> {
-  await Logger.write(message)
+  await Logger.write(serializeErrorComment(message))
   process.exit(1)
 }
 
@@ -130,7 +128,6 @@ export async function generate() {
   const showRaw = showBlock || format === "raw"
   const showClean = format === "clean"
   const jsonl = format === "jsonl"
-  const showErrors = format !== "none" && !jsonl
 
   if (opts["log"]) Logger.logfile = opts["log"]
 
@@ -140,6 +137,7 @@ export async function generate() {
   let exitCode = 0
   let headerPrinted = false
   let blockClosed = false
+  let diagnosticWritten = false
   let assistantRaw = ""
   let finalizePromise: Promise<void> | undefined
   let terminalPromise: Promise<void> | undefined
@@ -151,13 +149,25 @@ export async function generate() {
   const runId = Bun.randomUUIDv7()
   const runStartedMs = Date.now()
   let runErrorMessage: string | undefined
+  let modelContext: ModelContext | undefined
   let tokenTotals: BackendUsage | undefined
   const hookRunner = new HookExecutionTracker()
 
-  const closeOutputBlock = async (footer: string): Promise<void> => {
-    if (!showBlock || !headerPrinted || blockClosed) return
-    await Logger.write(footer)
+  const footer = ":::"
+  const closeOutputBlock = async (): Promise<void> => {
+    if (!headerPrinted || blockClosed) return
     blockClosed = true
+    // An error or signal can interrupt prose before the backend emits its gap.
+    const midLine = assistantRaw !== "" && !assistantRaw.endsWith("\n")
+    await Logger.write(midLine ? `\n\n${footer}` : footer)
+  }
+
+  const writeDiagnostic = async (message: string) => {
+    if (jsonl) return
+    await closeOutputBlock()
+    const gap = blockClosed || assistantRaw || diagnosticWritten ? "\n\n" : ""
+    diagnosticWritten = true
+    await Logger.write(gap + serializeErrorComment(message))
   }
 
   const finalizeRun = (): Promise<void> => {
@@ -188,7 +198,7 @@ export async function generate() {
         if (exitCode === 0) exitCode = 1
         const message = errorMessage(error)
         runErrorMessage ??= message
-        if (!jsonl) await Logger.write(`\n<hook-error>\n${message}\n</hook-error>`)
+        await writeDiagnostic(message)
       }
 
       try {
@@ -227,7 +237,7 @@ export async function generate() {
     if (!shutdownRequested && !terminalPromise) await writeEvent(event)
   }
 
-  const installSignalHandlers = (footer: string) => {
+  const installSignalHandlers = () => {
     let shutdownStarted = false
     const handleSignal = (signal: string) => {
       if (shutdownStarted) process.exit(signalExitCode(signal))
@@ -237,17 +247,11 @@ export async function generate() {
       runErrorMessage = `Interrupted by ${signal}`
 
       void (async () => {
-        // A signal can interrupt prose before the backend emits its gap.
-        const midLine = assistantRaw !== "" && !assistantRaw.endsWith("\n")
-        await closeOutputBlock(midLine ? `\n\n${footer}` : footer)
-        let toolHookError: unknown
+        await closeOutputBlock()
         try {
           hookRunner.emitInterruptedToolUsePost(signal)
         } catch (error) {
-          toolHookError = error
-        }
-        if (toolHookError && !jsonl) {
-          await Logger.write(`\n<hook-error>\n${errorMessage(toolHookError)}\n</hook-error>`)
+          await writeDiagnostic(errorMessage(error))
         }
         await finishRun()
         process.exit(exitCode)
@@ -257,7 +261,7 @@ export async function generate() {
           console.error(message)
           process.exit(exitCode)
         }
-        void Logger.write(`\n<hook-error>\n${message}\n</hook-error>`)
+        void writeDiagnostic(message)
           .finally(() => process.exit(exitCode))
       })
     }
@@ -272,7 +276,7 @@ export async function generate() {
 
   try {
     if (jsonl) {
-      installSignalHandlers(":::")
+      installSignalHandlers()
       await emit({ type: "run_start", version: 1, run_id: runId })
       if (inputError) throw new Error(inputError)
     }
@@ -286,9 +290,8 @@ export async function generate() {
     if (shutdownRequested) return
     const backend = getBackend(lectic.header.interlocutor)
     const header = `:::${lectic.header.interlocutor.name}\n\n`
-    const footer = `:::`
 
-    if (!jsonl) installSignalHandlers(footer)
+    if (!jsonl) installSignalHandlers()
 
     runHooksNoInline(getScopedHooks(lectic), "run_start", {
       RUN_ID: runId,
@@ -298,22 +301,29 @@ export async function generate() {
 
     lectic.body.raw = `${lectic.body.raw.trim()}\n\n${header}`
 
-    if (showBlock) {
-      await Logger.write(header)
-      headerPrinted = true
+    // Don't leave an empty assistant turn when the request fails up front.
+    const writeChunk = async (chunk: string) => {
+      if (showBlock && !headerPrinted) {
+        headerPrinted = true
+        await Logger.write(header + chunk)
+      } else {
+        await Logger.write(chunk)
+      }
     }
 
     let cleanNeedsSeparator = false
-    let backendError: Error | undefined
     const privateBlocks: PrivateBlock[] = []
 
+    modelContext = {
+      provider: backend.provider,
+      model: lectic.header.interlocutor.model ?? backend.defaultModel,
+    }
     for await (const chunk of backend.evaluate(lectic, {
       hookRunner,
       onTool: jsonl ? emit : undefined,
       onPrivateBlock: jsonl ? (offset, length, kind) => {
         privateBlocks.push({ offset, length, kind })
       } : undefined,
-      onRunError: jsonl ? error => { backendError = error } : undefined,
       onAssistantPassText: (text, info) => {
         tokenTotals = addUsage(tokenTotals, info.usage)
 
@@ -341,11 +351,12 @@ export async function generate() {
       lectic.body.raw += chunk
       assistantRaw += chunk
 
-      if (showRaw) await Logger.write(chunk)
+      if (showRaw && chunk) await writeChunk(chunk)
     }
 
     if (shutdownRequested) return
-    if (backendError) throw backendError
+    modelContext = undefined
+    if (showBlock && !headerPrinted) await writeChunk("")
 
     const message = new AssistantMessage({
       content: assistantRaw,
@@ -354,7 +365,7 @@ export async function generate() {
     lectic.body.messages.push(message)
     if (jsonl) result = parseAssistantMessage(message, privateBlocks)
 
-    await closeOutputBlock(footer)
+    await closeOutputBlock()
     lectic.body.raw += footer
     if (shutdownRequested) return
 
@@ -366,6 +377,7 @@ export async function generate() {
         } else {
           Logger.outfile = createWriteStream(opts["file"])
           await Logger.write(updated)
+          blockClosed = true
         }
       }
       if (opts["jsonlTranscript"]) transcript = updated
@@ -373,21 +385,8 @@ export async function generate() {
   } catch (error) {
     if (shutdownRequested) return
     exitCode = 1
-    runErrorMessage = errorMessage(error)
-
-    if (showErrors) {
-      if (showBlock && !headerPrinted) {
-        await Logger.write("::: Error\n\n")
-        headerPrinted = true
-      }
-
-      await Logger.write(`<error>\n${runErrorMessage}\n</error>`)
-
-      if (showBlock) {
-        await Logger.write("\n\n:::")
-        blockClosed = true
-      }
-    }
+    runErrorMessage = errorMessage(error, modelContext)
+    await writeDiagnostic(runErrorMessage)
   } finally {
     // The signal handler owns teardown on interruption.
     if (!shutdownRequested) {

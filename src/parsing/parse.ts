@@ -35,6 +35,11 @@ export function bodyToMessages(raw : string, header : LecticHeader) : Message[] 
     let cur = ""
 
     for (const node of ast.children) {
+        // Diagnostics belong to the document, not to a turn. In particular,
+        // a trailing error must not create an empty user message for hooks.
+        if (node.type === "html" && /^<!-- lectic-error\r?\n/.test(node.value)) {
+            continue
+        }
         if (node.type === "containerDirective") {
             messages.push(new UserMessage({ content: cur }))
             const interlocutor = header.interlocutors.find(i => i.name === node.name)
