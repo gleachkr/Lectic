@@ -555,6 +555,12 @@ Plug 'gleachkr/lectic', { 'rtp': 'extra/lectic.nvim' }
 | `<localleader>c` | Normal | Cancel generation   |
 | `<localleader>e` | Visual | Explain selection   |
 
+Each Neovim buffer can run one submission at a time. Start another in a
+different buffer without waiting for the first to finish.
+`<localleader>c` cancels only the current buffer’s submission. Hiding a
+buffer keeps its response streaming; unloading or wiping it cancels the
+submission.
+
 Customize with:
 
 ``` lua
@@ -4859,6 +4865,21 @@ guide for details.
 - `-l`, `--log <PATH>` Write detailed debug logs to the given file.
 
 - `-h`, `--help` Show help for all flags and options.
+
+## Generation errors
+
+If generation fails, Lectic exits with a nonzero status. In Markdown
+output, it writes a `<!-- lectic-error … -->` comment outside the
+speaker block. You can leave it in the file: Lectic skips these comments
+when parsing the conversation. If the reply had already started, the
+partial reply remains in the output. A failed generation does not
+replace the `--inplace` file.
+
+For provider failures, look for the model, HTTP status, provider error
+code, and request ID. Not every provider supplies all of these. “Request
+Blocked” alone doesn’t identify the reason. If you need to contact
+support, the request ID can help the provider find the request without
+your transcript.
 
 ## JSONL run events
 

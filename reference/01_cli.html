@@ -81,7 +81,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-062162996dd106a7065e301ada5132b1.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-4413bf5d0499e8b3322954853859711d.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "sidebar",
   "copy-button": false,
@@ -405,6 +405,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#custom-subcommands" id="toc-custom-subcommands" class="nav-link" data-scroll-target="#custom-subcommands">Custom Subcommands</a></li>
   <li><a href="#bash-completion" id="toc-bash-completion" class="nav-link" data-scroll-target="#bash-completion">Bash completion</a></li>
   <li><a href="#flags-and-options" id="toc-flags-and-options" class="nav-link" data-scroll-target="#flags-and-options">Flags and options</a></li>
+  <li><a href="#generation-errors" id="toc-generation-errors" class="nav-link" data-scroll-target="#generation-errors">Generation errors</a></li>
   <li><a href="#jsonl-run-events" id="toc-jsonl-run-events" class="nav-link" data-scroll-target="#jsonl-run-events">JSONL run events</a></li>
   <li><a href="#document-paths" id="toc-document-paths" class="nav-link" data-scroll-target="#document-paths">Document paths</a></li>
   <li><a href="#common-examples" id="toc-common-examples" class="nav-link" data-scroll-target="#common-examples">Common examples</a></li>
@@ -489,6 +490,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><p><code>-l</code>, <code>--log &lt;PATH&gt;</code> Write detailed debug logs to the given file.</p></li>
 <li><p><code>-h</code>, <code>--help</code> Show help for all flags and options.</p></li>
 </ul>
+</section>
+<section id="generation-errors" class="level2">
+<h2 class="anchored" data-anchor-id="generation-errors">Generation errors</h2>
+<p>If generation fails, Lectic exits with a nonzero status. In Markdown output, it writes a <code>&lt;!-- lectic-error … --&gt;</code> comment outside the speaker block. You can leave it in the file: Lectic skips these comments when parsing the conversation. If the reply had already started, the partial reply remains in the output. A failed generation does not replace the <code>--inplace</code> file.</p>
+<p>For provider failures, look for the model, HTTP status, provider error code, and request ID. Not every provider supplies all of these. “Request Blocked” alone doesn’t identify the reason. If you need to contact support, the request ID can help the provider find the request without your transcript.</p>
 </section>
 <section id="jsonl-run-events" class="level2">
 <h2 class="anchored" data-anchor-id="jsonl-run-events">JSONL run events</h2>
